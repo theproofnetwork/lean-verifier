@@ -38,8 +38,8 @@ class Verifier(unittest.TestCase):
         self.root = Path(self.dir.name)
         self.sources, self.n, self.binds, self.skip = {}, 0, {}, set()
 
-    def package(self, files):
-        """A repository: its commit and bundle."""
+    def package(self, files, gitlinks=None):
+        """A repository: its commit and bundle. gitlinks: submodules, {path: commit}, whose content isn't in it."""
         self.n += 1
         d = self.root / f"repo{self.n}"
         for name, text in files.items():
@@ -51,6 +51,8 @@ class Verifier(unittest.TestCase):
         git = lambda *a: subprocess.run(["git", *a], cwd=d, env=GIT, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()  # noqa: E731
         git("init", "-q", "-b", "main")
         git("add", "-A", "-f")
+        for path, commit in (gitlinks or {}).items():
+            git("update-index", "--add", "--cacheinfo", f"160000,{commit},{path}")
         git("commit", "-q", "-m", "x")
         bundle = self.root / f"bundle{self.n}"
         git("bundle", "create", "-q", str(bundle), "main")
@@ -107,6 +109,18 @@ class Verifier(unittest.TestCase):
         url = "https://github.com/x/below"
         self.sources[(url, commit)] = bundle
         need = {"name": "Below", "url": url, "commit": commit, "subDir": "a/sub", "toml": 'subDir = "a/sub"\n'}
+        self.expect(("passed", "ok"), self.sub("import Below\ntheorem target : 1 + 1 = 2 := below\n", requires=[need]))
+
+    def test_accepts_a_proof_with_a_dependency_that_has_a_submodule(self):
+        # The platform copies it without the submodule's content (proofexchange.org#176): an empty folder, as Lake
+        # leaves it, since it never fetches a dependency's submodules.
+        commit, bundle = self.package({"lakefile.toml": TOML.format(n="Below", lib="Below", requires=""),
+                                       "Below.lean": "theorem below : 1 + 1 = 2 := rfl\n",
+                                       ".gitmodules": '[submodule "vendor/x"]\n\tpath = vendor/x\n\turl = https://github.com/x/x\n'},
+                                      gitlinks={"vendor/x": "1" * 40})
+        url = "https://github.com/x/below"
+        self.sources[(url, commit)] = bundle
+        need = {"name": "Below", "url": url, "commit": commit}
         self.expect(("passed", "ok"), self.sub("import Below\ntheorem target : 1 + 1 = 2 := below\n", requires=[need]))
 
     def test_rejects_a_proof_that_does_not_compile(self):
