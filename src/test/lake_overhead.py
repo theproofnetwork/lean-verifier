@@ -13,7 +13,7 @@ In the build image, with 2 CPUs and no network, for submissions that import Math
 It also says whether each way wrote the same .olean and .ilean files as Lake (`lake`), byte for byte.
 With --cold, each run starts after the host's page cache was dropped (needs a privileged container).
 With --gvisor, each run is in gVisor (`runsc do` in a privileged container). Results:
-docs/ai-notes/lake-overhead.md.
+notes/lake-overhead.md.
 
     python3 test/lake_overhead.py --image lean-build:local --deps DIR --manifest FILE [--reps 5] [--cold 3]
         [--modes plan,lake,noop,compile,lean] [--memory 6g] [--gvisor …/runsc] [--deps-volume NAME]

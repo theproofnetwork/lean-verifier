@@ -4,7 +4,7 @@ Maintained by the AI. Measured on 2026-11-29 on a developer's machine, before an
 
 ## Method
 
-The script is [`verifiers/lean-v2/test/lake_overhead.py`](../../verifiers/lean-v2/test/lake_overhead.py). It runs the `build` image built from `main` at `8bd7ff6`, one container per run, with `--cpus 2 --memory 6g --network none` (the `build` group has 2 CPUs and 6000 MB). `/in` and `/out` are laid out as the `compile` step gets them: the submission's bundle, `job.json`, `plan.packages`, and one read-only archive per dependency.
+The script is [`src/test/lake_overhead.py`](../src/test/lake_overhead.py). It runs the `build` image built from `main` at `8bd7ff6`, one container per run, with `--cpus 2 --memory 6g --network none` (the `build` group has 2 CPUs and 6000 MB). `/in` and `/out` are laid out as the `compile` step gets them: the submission's bundle, `job.json`, `plan.packages`, and one read-only archive per dependency.
 
 The dependencies are Mathlib `85e3a25e` and the eight packages it needs, compiled for Lean `v4.34.0-rc2` (commit `6a10ac8c`). I took them from the retired verifier image (`lean-verifier:local`, which has the same Lean and Mathlib commits) instead of running the `deps` step, because compiling Mathlib on 2 CPUs takes hours. Lake accepts them as they are: `lake build --no-build +Mathlib` reports "All targets up-to-date (8761 jobs)", and no run rebuilt a dependency. As after the `deps` step, `.lake/config` is absent and `.lake/archived` is present.
 
@@ -98,7 +98,7 @@ Before relying on this, measure on dev's `m7i-flex.large` (the first item of #22
 
 ## After the switch (PR #162, 2026-11-29)
 
-`compile` now calls `lean` itself for the package's own modules, and leaves only what `lean` alone wouldn't do the same to Lake (see [architecture.md](architecture.md)). Measured with the same script (`--modes lake,compile`), the same archives and the same `build` limits (2 CPUs, 6 GB), on the image of #162. `lake` is `compile.py` without `plan.own`, which has Lake compile the package as before; `compile` is the new step. Both run in the same rounds, one after the other, so each pair saw the same host. The archives came from a docker volume instead of a bound folder this time, and the host was busier than for the tables above, so all times are higher than there; compare the columns of one row, not rows of different tables.
+`compile` now calls `lean` itself for the package's own modules, and leaves only what `lean` alone wouldn't do the same to Lake (see [architecture.md](https://github.com/theproofnetwork/proofexchange.org/blob/main/docs/ai-notes/architecture.md)). Measured with the same script (`--modes lake,compile`), the same archives and the same `build` limits (2 CPUs, 6 GB), on the image of #162. `lake` is `compile.py` without `plan.own`, which has Lake compile the package as before; `compile` is the new step. Both run in the same rounds, one after the other, so each pair saw the same host. The archives came from a docker volume instead of a bound folder this time, and the host was busier than for the tables above, so all times are higher than there; compare the columns of one row, not rows of different tables.
 
 Without gVisor, warm, medians of 5 (host load 6 to 7):
 
