@@ -4,7 +4,7 @@ Maintained by the AI. Measured on 2026-11-29 on a developer's machine, before an
 
 ## Method
 
-The script is [`verifiers/lean-v2/test/lake_overhead.py`](../../verifiers/lean-v2/test/lake_overhead.py). It runs the `build` image built from `main` at `8bd7ff6`, one container per run, with `--cpus 2 --memory 6g --network none` (the `build` group has 2 CPUs and 6000 MB). `/in` and `/out` are laid out as the `compile` step gets them: the submission's bundle, `job.json`, `plan.packages`, and one read-only archive per dependency.
+The script is [`src/test/lake_overhead.py`](../src/test/lake_overhead.py). It runs the `build` image built from `main` at `8bd7ff6`, one container per run, with `--cpus 2 --memory 6g --network none` (the `build` group has 2 CPUs and 6000 MB). `/in` and `/out` are laid out as the `compile` step gets them: the submission's bundle, `job.json`, `plan.packages`, and one read-only archive per dependency.
 
 The dependencies are Mathlib `85e3a25e` and the eight packages it needs, compiled for Lean `v4.34.0-rc2` (commit `6a10ac8c`). I took them from the retired verifier image (`lean-verifier:local`, which has the same Lean and Mathlib commits) instead of running the `deps` step, because compiling Mathlib on 2 CPUs takes hours. Lake accepts them as they are: `lake build --no-build +Mathlib` reports "All targets up-to-date (8761 jobs)", and no run rebuilt a dependency. As after the `deps` step, `.lake/config` is absent and `.lake/archived` is present.
 
@@ -95,3 +95,29 @@ Before relying on this, measure on dev's `m7i-flex.large` (the first item of #22
 - **Plugins and precompiled modules:** a submission whose package uses `precompileModules`, `plugins`, native code or custom targets needs Lake to build shared libraries or run scripts first. Fall back to Lake for those, as #22 says. The dependencies' own targets, such as ProofWidgets' JavaScript, are already in their archives; today Lake checks them again in every `compile`, as part of the 8,763 jobs. A dependency built with `precompileModules` would put its shared library into the setup file's `dynlibs`, and the prototype must pass it on.
 - **What Lake writes:** `.trace` and `.hash` files next to each module's files, so that a run that is cut short can resume (`drop_unfinished` keeps only modules whose trace was written) and so that a later `lake build`, for example after falling back to Lake, sees the modules as done.
 - **The same verdicts:** a package that Lake refuses must still fail, with the same exit code. The `compile` step's tests should run both ways, and `lake_overhead.py`'s byte comparison should go into the prototype's tests.
+
+## After the switch (PR #162, 2026-11-29)
+
+`compile` now calls `lean` itself for the package's own modules, and leaves only what `lean` alone wouldn't do the same to Lake (see [architecture.md](https://github.com/theproofnetwork/proofexchange.org/blob/main/docs/ai-notes/architecture.md)). Measured with the same script (`--modes lake,compile`), the same archives and the same `build` limits (2 CPUs, 6 GB), on the image of #162. `lake` is `compile.py` without `plan.own`, which has Lake compile the package as before; `compile` is the new step. Both run in the same rounds, one after the other, so each pair saw the same host. The archives came from a docker volume instead of a bound folder this time, and the host was busier than for the tables above, so all times are higher than there; compare the columns of one row, not rows of different tables.
+
+Without gVisor, warm, medians of 5 (host load 6 to 7):
+
+| Case | `compile` with Lake (before) | `compile` (after) | Saved | Memory peak, before → after |
+|---|---:|---:|---:|---:|
+| one | 24.2 s | 9.6 s | 14.6 s (60%) | 1,278 → 658 MB |
+| few | 52.5 s | 34.4 s | 18.1 s (34%) | 1,865 → 1,273 MB |
+
+An earlier round on a busier host (load 7 to 15), medians of 5 warm and 2 cold:
+
+| Case | Cache | before | after |
+|---|---|---:|---:|
+| one | warm | 52.2 s | 21.6 s |
+| one | cold | 130.2 s | 106.8 s |
+| few | warm | 50.7 s | 29.6 s |
+| few | cold | 176.9 s | 95.4 s |
+
+In gVisor (`runsc do`, as above), warm, medians of 3, **one** only (host load 5): 58.9 s before and 28.8 s after, 30.1 s (51%) saved. The run of **few** in gVisor was stopped to free the machine for the tests.
+
+- **The same files:** in every run of both rounds, `compile` wrote the same `.olean` and `.ilean` files as Lake, byte for byte. The test suite compares them too (`test_compiles_the_modules_with_lean_in_order_and_writes_what_lake_writes`).
+- **Cold runs** are still limited by the 6000 MB (the container's peak reached the limit in every cold run, before and after); see above.
+- **The plan step** now also writes `plan.own`: 12.7 s instead of 11.8 s for **one** (medians of 5, load 7 and 5). A first version, which looked up every import of every Mathlib module for a second provider, took 13.8 s; it now looks up each module once.
