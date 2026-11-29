@@ -14,10 +14,10 @@ RUN printf '#!/bin/sh\nexec "$@"\n' >/usr/local/bin/sudo && chmod 0755 /usr/loca
 
 FROM toolchain AS tools
 ENV PATH=/opt/lean/bin:/usr/bin:/bin
-COPY lean-v2/patches /patches
+COPY src/patches /patches
 RUN git clone -q https://github.com/leanprover/comparator /comparator && cd /comparator \
     && git checkout -q 2312244ac716564a61cc0bf4e107d9abf1757a61 && git apply /patches/*.patch && lake build comparator
-COPY lean-v2/build/Plan.lean lean-v2/build/lakefile.toml lean-v2/build/lake-manifest.json /plan/
+COPY src/build/Plan.lean src/build/lakefile.toml src/build/lake-manifest.json /plan/
 RUN cd /plan && lake build plan
 
 # Lean's own axioms and the kernel's built-in constants, with all they stand on, exported from Init
@@ -31,10 +31,10 @@ RUN echo '{"challenge_module": "Init", "solution_module": "Init", "theorem_names
 FROM system AS build
 COPY --from=toolchain /opt/lean /opt/lean
 COPY --from=tools /plan/.lake/build/bin/plan /opt/px/plan
-COPY lean-v2/px.py lean-v2/build/*.py /opt/px/
+COPY src/px.py src/build/*.py /opt/px/
 
 FROM system AS check
 COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
 COPY --from=init /init.export /opt/px/init.export
 COPY --from=toolchain /opt/bin/nanoda_bin /opt/bin/eink0rn /opt/px/
-COPY lean-v2/px.py lean-v2/check/*.py /opt/px/
+COPY src/px.py src/check/*.py /opt/px/
