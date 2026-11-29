@@ -1,0 +1,67 @@
+name: Lean verifier
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["lean-v2-*"]
+  # Publishes the images and shows the manifest to register: by hand, or with a tag `lean-v2-*`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The platform's local tool runs the manifest as the platform would. Its main branch, since that is what a
+      # release is registered with.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: theproofnetwork/proofexchange.org
+          path: proofexchange
+          sparse-checkout: verifiers/tools
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+      - name: Images
+        run: |
+          for target in build check; do
+            docker build -q -f lean-v2/Dockerfile --target "$target" -t "lean-$target" .
+            sudo mkdir -p "/srv/$target"
+            docker export "$(docker create "lean-$target" true)" | sudo tar -x -C "/srv/$target" --exclude='dev/*'
+            sudo mkdir -p "/srv/$target/in" "/srv/$target/out"
+          done
+      - name: Unit tests
+        run: python3 lean-v2/test/test_dep_aliases.py -v
+      - name: Tests
+        run: sudo env BUILD_ROOTFS=/srv/build CHECK_ROOTFS=/srv/check PROOFEXCHANGE="$PWD/proofexchange" python3 -u lean-v2/test/test_verifier.py -v
+
+  # A job of its own, so the token that can publish is never near a pull request's code.
+  publish:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/lean-v2-') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          names=()
+          for target in build check; do
+            image="ghcr.io/theproofnetwork/lean-$target"
+            docker build -q -f lean-v2/Dockerfile --target "$target" -t "$image:$GITHUB_SHA" .
+            docker push -q "$image:$GITHUB_SHA"
+            names+=("$(docker inspect --format '{{index .RepoDigests 0}}' "$image:$GITHUB_SHA")")
+          done
+          python3 lean-v2/make_manifest.py "${names[@]}" | tee manifest.json
+          # What it checks with at this commit: the request's `versions` (proofexchange.org#79).
+          python3 -c 'import json; print(json.dumps({"lean": json.load(open("toolchain/toolchain.lock"))["lean"]["version"]}))' | tee versions.json

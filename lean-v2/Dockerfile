@@ -8,8 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git python3 ca-
 
 FROM system AS toolchain
 RUN apt-get update && apt-get install -y --no-install-recommends curl jq zstd
-COPY lean/toolchain.lock /toolchain.lock
-COPY lean/scripts/provision-toolchain.sh /provision-toolchain.sh
+COPY toolchain/toolchain.lock /toolchain.lock
+COPY toolchain/scripts/provision-toolchain.sh /provision-toolchain.sh
 RUN printf '#!/bin/sh\nexec "$@"\n' >/usr/local/bin/sudo && chmod 0755 /usr/local/bin/sudo && bash /provision-toolchain.sh /toolchain.lock
 
 FROM toolchain AS tools

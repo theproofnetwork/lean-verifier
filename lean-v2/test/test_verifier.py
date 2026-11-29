@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Whole verifications, with small packages. Needs the two images unpacked:
-    BUILD_ROOTFS=… CHECK_ROOTFS=… python3 test/test_verifier.py [name]"""
+    BUILD_ROOTFS=… CHECK_ROOTFS=… python3 test/test_verifier.py [name]
+It runs them with the platform's local tool, `verifiers/tools/local.py` of proofexchange.org: in the checkout that
+PROOFEXCHANGE names, by default one beside this repository."""
 import json
 import os
 import signal
@@ -13,7 +15,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent.parent / "tools"))
+sys.path.insert(0, str(Path(os.environ.get("PROOFEXCHANGE", HERE.parents[2] / "proofexchange.org")) / "verifiers" / "tools"))
 from local import Run  # noqa: E402
 
 BUILD, CHECK = "x/build@sha256:" + "a" * 64, "x/check@sha256:" + "b" * 64
