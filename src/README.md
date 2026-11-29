@@ -1,4 +1,7 @@
-# The Lean verifier
+# The Lean verifier: technical reference
+
+For what the verifier guarantees and why it can be trusted, start with the [overview](../README.md). This page is for
+people working on it.
 
 Judges Lean 4 proofs for the new runner (issue #10). `../toolchain` only has the toolchain it is built from. It supports any
 Mathlib and any dependency that works with its Lean version.
