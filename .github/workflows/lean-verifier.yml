@@ -17,13 +17,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The platform's local tool runs the manifest as the platform would. Its main branch, since that is what a
-      # release is registered with.
+      # The platform's local tool runs the manifest as the platform would, and its machine is what the groups must fit.
+      # Its main branch, since that is what a release is registered with.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: theproofnetwork/proofexchange.org
           path: proofexchange
-          sparse-checkout: verifiers/tools
+          sparse-checkout: |
+            verifiers/tools
+            platform/src/verify-worker/machine.ts
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
       - name: Images
@@ -35,7 +38,9 @@ jobs:
             sudo mkdir -p "/srv/$target/in" "/srv/$target/out"
           done
       - name: Unit tests
-        run: python3 lean-v2/test/test_dep_aliases.py -v
+        run: |
+          python3 lean-v2/test/test_dep_aliases.py -v
+          PROOFEXCHANGE="$PWD/proofexchange" python3 lean-v2/test/test_manifest.py -v
       - name: Tests
         run: sudo env BUILD_ROOTFS=/srv/build CHECK_ROOTFS=/srv/check PROOFEXCHANGE="$PWD/proofexchange" python3 -u lean-v2/test/test_verifier.py -v
 

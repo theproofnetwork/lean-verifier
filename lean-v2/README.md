@@ -6,7 +6,7 @@ Mathlib and any dependency that works with its Lean version.
 - `make_manifest.py` prints the manifest: entry points, steps, groups, data flow. All logic is in the containers.
 - `Dockerfile` makes two images. `build` has Lean, Lake and lean4export and runs the packages' code. `check` has
   comparator, nanoda and eink0rn, and reads exports only.
-- `px.py` is shared. `test/` runs whole verifications on this machine.
+- `px.py` is shared. `test/` runs whole verifications on this machine, and checks that every group fits the platform's machine.
 
 | Step | Image | What it does |
 |---|---|---|
