@@ -23,7 +23,9 @@ pushes, force-pushes or deleting the repository change nothing.
   everything itself. In a submission or a challenge such files are refused. In a dependency they are deleted
   before compiling. (Add `.lake/` to `.gitignore`.)
 - **Files count exactly as committed.** `.gitattributes` filters, line-ending conversion and `$Id$` expansion are
-  ignored. Git submodules aren't allowed. The lakefile and the manifest must be regular files, not links.
+  ignored. The lakefile and the manifest must be regular files, not links.
+- **No git submodules.** A challenge or a submission with one is refused when it is copied. A dependency may have
+  them: their content isn't copied, so their folders are empty, as Lake leaves them in a dependency anyway.
 
 **Dependencies**
 - Every dependency in `lake-manifest.json` must be a git repository with an `https://` address, pinned to a commit
