@@ -12,19 +12,19 @@ Maintained by the AI. Measured on 2026-11-28 for [#31](https://github.com/thepro
 - **Our current kernels already block valid proofs, more often than con-ron would.** Of our 26 valid submission exports, today's three kernels block 11 under the verifier's limits; con-ron would add one, `levels`. eink0rn runs out of memory on four of the eight Mathlib closures, √2 among them, because `-j` gives it one thread with a 1 GB nursery per visible core. It also *rejects* true statements with large powers (`2 ^ 1000000 % 3 = 1`). Lean's kernel refusing an oversized number counts as `kernel_rejected` in `check.py`. nanoda overflows its stack on a deep valid term. Details in [Side findings](#side-findings-about-todays-kernels); each is worth an issue of its own.
 
 ## Setup
-Everything runs in containers; nothing is installed on the host. One script does all of it: [`verifiers/lean-v2/test/measure_con_ron.py`](../../verifiers/lean-v2/test/measure_con_ron.py). The cases are written out in full in its `CASES` table.
+Everything runs in containers; nothing is installed on the host. One script does all of it: [`src/test/measure_con_ron.py`](../src/test/measure_con_ron.py). The cases are written out in full in its `CASES` table.
 
 | What | Exactly |
 |---|---|
 | con-ron | [`leanprover/con-ron`](https://github.com/leanprover/con-ron) at `62cd8abab002178fdf17b4fcc71a9886ed8cd99d` (master, 2026-11-27; con-leche pinned at `4d398342`). Built with `cargo build --release --locked -p con-ron --bin con-ron` (`CARGO_BUILD_JOBS=2`, 1 min 26 s) in `rust:1.100-slim-trixie@sha256:6f14b2b4…aebe`, default allocator mimalloc. The binary needs glibc 2.39 at most, so it runs in our check image unchanged. |
-| Our kernels | `lean-check:local` = `verifiers/lean-v2/Dockerfile --target check` (image `sha256:02f6d5b1…dc7d`): comparator `2312244a` with our two patches (its `--kernel` mode is Lean's kernel), nanoda `4c544ed4`, eink0rn `ca5c1d24` (v1.1.6), as pinned in `verifiers/lean/toolchain.lock`. Each is called exactly as `check/check.py` calls it. |
+| Our kernels | `lean-check:local` = `src/Dockerfile --target check` (image `sha256:02f6d5b1…dc7d`): comparator `2312244a` with our two patches (its `--kernel` mode is Lean's kernel), nanoda `4c544ed4`, eink0rn `ca5c1d24` (v1.1.6), as pinned in `toolchain/toolchain.lock`. Each is called exactly as `check/check.py` calls it. |
 | Exports | lean4export `cacf989b` (format 3.1.0) with Lean `v4.34.0-rc2`, in `lean-build:local` (`sha256:196507d2…0563`). Each case is compiled with `lean -o` and exported with `lean4export Sub -- <targets>`, where the targets are what `comparator --print-export-targets` lists for a theorem `target`. That is what `build/export.py` exports in a real run. |
 | Mathlib | The old verifier image `ghcr.io/theproofnetwork/lean-verifier:v4.34.0-rc2-1d7c3a8` (`sha256:678de89e…f71d`) has Mathlib `85e3a25e` compiled at `/opt/mathlib`, with the same Lean and the same lean4export binary (same md5). The Mathlib cases are compiled and exported there, so Mathlib needn't be compiled. |
 | Limits | Each kernel runs alone in its own container, two ways. **verifier**: the verifier's own `CHECK` group from `make_manifest.py`, 1 CPU and 4096 MB (`docker --cpus 1 --memory 4096m`, no swap). The runner sets a CPU quota the same way (`CPUQuota=100%`), so a kernel still sees every core of the machine. **roomy**: 4 CPUs and 12 GB, to see what a kernel can do at all. con-ron gets `--jobs` equal to the CPUs; nanoda keeps `check.py`'s `num_threads: 4`. 30 minutes per run at most (the first roomy runs had 60). |
 | Measured | Wall time, and the peak resident memory of the kernel's process (`getrusage` of the children, inside the container). Out of memory is the container's cgroup killing it (exit `-9`). |
 | Machine | 14 cores, 30 GB, Linux 7.0, Docker. Other jobs ran at the same time, and every number is a single run, so times are good to perhaps ±30 %. |
 
-To rerun (from `verifiers/lean-v2`):
+To rerun (from `src`):
 
 ```
 docker build -f Dockerfile --target build -t lean-build:local ..

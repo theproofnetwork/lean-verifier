@@ -9,7 +9,7 @@ Needs the images `lean-build:local` and `lean-check:local` (this directory's Doc
 --mathlib, `ghcr.io/theproofnetwork/lean-verifier:v4.34.0-rc2-1d7c3a8`, the old verifier, which has
 Mathlib compiled at /opt/mathlib with the same Lean and the same lean4export. Every export and run is kept
 under WORK/cases and not redone; WORK/results-<profile>.json and a table on stdout sum them up.
-See docs/ai-notes/con-ron-measurement.md."""
+See notes/con-ron-measurement.md."""
 import argparse
 import json
 import os
