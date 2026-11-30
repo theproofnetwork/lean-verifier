@@ -1,6 +1,6 @@
 # The Lean verifier
 
-This is the official verifier for Lean 4 markets on [proofexchange.org](https://github.com/theproofnetwork/proofexchange.org).
+This is the official verifier for Lean 4 markets on [qedmarket.com](https://qedmarket.com).
 A market there asks whether someone will prove a theorem by a date. This verifier decides whether a submitted proof
 counts. When it passes a proof, the market resolves YES.
 
