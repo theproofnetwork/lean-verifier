@@ -43,6 +43,10 @@ def main():
     parser.add_argument("--theorem", required=True, help="the challenge's theorem")
     parser.add_argument("--constructive", action="store_true", help="the challenge is constructive")
     parser.add_argument("--out", default="export.ndjson.zst")
+    # Higher is smaller but slower. Up to 19: the levels beyond need --ultra, whose windows can be larger than the
+    # verifier decompresses with.
+    parser.add_argument("--level", type=int, default=9, choices=range(1, 20), metavar="1-19",
+                        help="zstd compression level (default: 9)")
     args = parser.parse_args()
     if not px.MODULE.match(args.module):
         sys.exit("--module: dotted ASCII identifiers only")
@@ -68,8 +72,8 @@ def main():
             sys.exit(f"lean4export failed ({p.returncode}): {p.stderr[-2000:]}")
         print("not in the module, left out:", *missing, file=sys.stderr)
         wanted = [t for t in wanted if t not in missing]
-    # The default window: the verifier decompresses with at most 2^30.
-    sh("zstd", "-q", "-f", "-19", "-T0", "--check", str(plain), "-o", args.out, check=True)
+    # The default window of these levels: the verifier decompresses with at most 2^30.
+    sh("zstd", "-q", "-f", f"-{args.level}", "-T0", "--check", str(plain), "-o", args.out, check=True)
     digest = hashlib.sha256()
     with open(args.out, "rb") as f:
         while chunk := f.read(1 << 20):

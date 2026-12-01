@@ -174,11 +174,11 @@ problem's page:
 
 ```sh
 docker run --rm -v "$PWD:/work" -w /work ghcr.io/theproofnetwork/lean-build@sha256:… \
-    python3 /opt/px/make_export.py --module Proof --challenge-module Challenge --theorem Challenge.target [--constructive]
+    python3 /opt/px/make_export.py --module Proof --challenge-module Challenge --theorem Challenge.target [--constructive] [--level 1-19]
 ```
 
 It compiles your module, exports the theorem with everything it stands on, and writes `export.ndjson.zst`, printing
-its sha256 and size. Upload that file on the problem's submit page ("An export you built"), or through the API
+its sha256 and size. `--level` sets zstd's compression level, 9 by default: higher makes a smaller upload but takes longer. Upload that file on the problem's submit page ("An export you built"), or through the API
 (`POST /api/v1/exports`, then a submission with `{"export": {"sha256": …}}`). Optionally, add a link to the source. It is
 shown as unverified, because only the export is judged.
 

@@ -42,7 +42,7 @@ read whole, or wasn't made by our pinned Lean and lean4export (the first line's 
 `couldnt_finish`, never a rejection. To make one, in a package's directory:
 
     docker run --rm -v "$PWD:/work" -w /work <build image> python3 /opt/px/make_export.py \
-        --module MyProof --challenge-module Challenge --theorem target [--constructive]
+        --module MyProof --challenge-module Challenge --theorem target [--constructive] [--level 1-19]
 
 It writes `export.ndjson.zst` and prints its sha256 and size. Upload it on the problem's submit page, or with
 `POST /api/v1/exports` and then a submission whose locator is `{"export": {"sha256": …}}`.
