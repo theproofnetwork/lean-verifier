@@ -28,7 +28,7 @@ jobs:
             platform/src/verify-worker/machine.ts
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap zstd
       - name: Images
         run: |
           for target in build check; do

@@ -23,6 +23,8 @@ Mathlib and any dependency that works with its Lean version.
 | `comparator` | check | Statement unchanged, axioms allowed |
 | `lean`, `nanoda`, `eink0rn` | check | One kernel each, in a sandbox of its own, on the same bytes |
 
+| `unpack` | check | `verify_export` only: an uploaded export, decompressed with limits; whole, JSON lines, our exporter's versions |
+
 `check_challenge` is the first half, for the challenge, once before its first market. Its export is what every
 submission is compared with.
 
@@ -32,12 +34,25 @@ affect archives of packages that contain it. The checks read one export that non
 A submission is rejected only for a package that breaks the rules, a module that doesn't compile, comparator's own
 findings, or a rejection by the Lean kernel or eink0rn. nanoda can't reject: it panics on type errors as on its own faults.
 
+## Uploaded exports
+
+`verify_export` judges an export its prover built and uploaded instead of a repository (proofexchange.org#33):
+`unpack`, then `comparator` and the three kernels as in `verify`. No code of the prover's runs. A file that can't be
+read whole, or wasn't made by our pinned Lean and lean4export (the first line's `meta` must equal `init.export`'s), is
+`couldnt_finish`, never a rejection. To make one, in a package's directory:
+
+    docker run --rm -v "$PWD:/work" -w /work <build image> python3 /opt/px/make_export.py \
+        --module MyProof --challenge-module Challenge --theorem target [--constructive]
+
+It writes `export.ndjson.zst` and prints its sha256 and size. Upload it on the problem's submit page, or with
+`POST /api/v1/exports` and then a submission whose locator is `{"export": {"sha256": …}}`.
+
 ## Tests
 
     docker build -f Dockerfile --target build -t lean-build ..   # and check; then unpack both
     git clone https://github.com/theproofnetwork/proofexchange.org ../../proofexchange.org   # its local tool
     BUILD_ROOTFS=… CHECK_ROOTFS=… python3 test/test_verifier.py
-    python3 test/test_dep_aliases.py; python3 test/test_compile_plan.py   # without images
+    python3 test/test_dep_aliases.py; python3 test/test_compile_plan.py; python3 test/test_unpack.py   # without images (unpack needs zstd)
 
 `PROOFEXCHANGE=<checkout>` uses another checkout of proofexchange.org.
 

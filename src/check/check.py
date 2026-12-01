@@ -3,6 +3,7 @@
 wrote. Rejects only on positive evidence; anything that could also come from a
 limit, an unsupported feature or a fault isn't one."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -11,7 +12,10 @@ sys.path.insert(0, "/opt/px")
 import px  # noqa: E402
 
 OF_CHALLENGE = sys.argv[2:] == ["of_challenge"]
-EXPORT = "/in/build.export"
+# What the package's build exported, or an uploaded export as `unpack` checked it (`verify_export`, proofexchange.org#33).
+UPLOADED = os.path.exists("/in/unpack.export")
+EXPORT = "/in/unpack.export" if UPLOADED else "/in/build.export"
+CONFIG = "/in/unpack.config" if UPLOADED else "/in/ask.config"
 # Lean's own axioms and the kernel's built-in constants with all they stand on, from Init (Dockerfile).
 INIT_EXPORT = "/opt/px/init.export"
 MISMATCH = (
@@ -41,7 +45,7 @@ def error_of(err):
 
 
 def comparator():
-    code, _, err = run("/opt/px/comparator", "--compare", "/in/ask.config")
+    code, _, err = run("/opt/px/comparator", "--compare", CONFIG)
     message = error_of(err)
     if code == 0:
         return "accept", "ok", ""
@@ -98,7 +102,7 @@ def lean_own(config):
 def challenge():
     """Compared with itself: it has the theorem and all it stands on, on the allowed axioms and the `sorry` of its proof.
     Then its allowed axioms are compared with Lean's own."""
-    config = json.loads(open("/in/ask.config").read())
+    config = json.loads(open(CONFIG).read())
     config["challenge_export"] = config["solution_export"]
     for sorry in ([], ["sorryAx"]):
         with open("/tmp/config.json", "w") as f:
@@ -130,7 +134,7 @@ def lean():
 
 
 def nanoda():
-    config = json.loads(open("/in/ask.config").read())
+    config = json.loads(open(CONFIG).read())
     with open("/tmp/nanoda.json", "w") as f:
         json.dump({"use_stdin": False, "export_file_path": EXPORT, "permitted_axioms": config["permitted_axioms"] + (["sorryAx"] if OF_CHALLENGE else []),
                    "unpermitted_axiom_hard_error": True, "num_threads": 4, "nat_extension": True,
