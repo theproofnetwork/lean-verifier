@@ -21,17 +21,30 @@ def machine():
     return dict(zip(("cpus", "memoryMb", "diskMb"), (int(n.replace("_", "")) for n in match.groups())))
 
 
+def manifest():
+    images = ["x/build@sha256:" + "a" * 64, "x/check@sha256:" + "b" * 64]
+    return json.loads(subprocess.check_output([sys.executable, HERE.parent / "make_manifest.py", *images]))
+
+
 class Manifest(unittest.TestCase):
     def test_groups_fit_the_machine(self):
-        images = ["x/build@sha256:" + "a" * 64, "x/check@sha256:" + "b" * 64]
-        manifest = json.loads(subprocess.check_output([sys.executable, HERE.parent / "make_manifest.py", *images]))
+        manifest_ = manifest()
         capacity = machine()
-        self.assertTrue(manifest["groups"])
-        for name, group in manifest["groups"].items():
+        self.assertTrue(manifest_["groups"])
+        for name, group in manifest_["groups"].items():
             for which in ("min", "default"):
                 for resource, most in capacity.items():
                     self.assertLessEqual(group[which][resource], most, f"{name}.{which}.{resource}")
 
+
+    def test_I33_verify_export_runs_the_same_checks_as_verify(self):
+        # Was platform/tests/unit/export-upload.test.ts there (proofexchange.org#33): an uploaded export goes through
+        # `unpack`, then every trusted check of `verify` but the two that read a repository; nothing untrusted runs.
+        entrypoints = manifest()["entrypoints"]
+        checks = lambda name: [s["name"] for s in entrypoints[name]["steps"] if s.get("check") and not s.get("untrusted")]
+        self.assertTrue(all(not s.get("untrusted") for s in entrypoints["verify_export"]["steps"]))
+        want = ["unpack"] + [n for n in checks("verify") if n not in ("ask", "toolchain")]
+        self.assertEqual(checks("verify_export"), want)
 
 if __name__ == "__main__":
     unittest.main()
