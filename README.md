@@ -19,6 +19,8 @@ The submission is build in an isolated sandbox so that it cannot maliciously inf
 - Sorries and native decides are refused.
 - Three independent kernel implementations accept it (lean4, nanoda, eink0rn). It is very unlikely that a submission exploits a bug in each of them.
 
+A prover may also build the export on their own machine with the verifier's build image and upload it ([how](docs/challenges-and-submissions.md#an-export-instead-of-a-repository)). It goes through the same checks.
+
 ## Beware of untrusted challenges
 
 The verifier doesn't check the source challenge since that is literally the market definition you are betting on.

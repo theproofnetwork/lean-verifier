@@ -35,6 +35,13 @@ flowchart LR
    every definition it uses are identical and that only allowed axioms are used. **The three kernels** each re-check
    every proof in the export from scratch.
 
+**An uploaded export** (`verify_export`) skips the untrusted steps: the prover ran them on their own machine, with
+the build image's pinned tools (`make_export.py`). Instead, **`unpack`** decompresses the upload with limits on size,
+memory and line length. It checks that every line is JSON and that the first line names the same exporter, Lean and
+format as the verifier's own. A file that fails any of that ends as *couldn't finish*, never as a rejection. Then
+comparator and the three kernels run on it exactly as on a build's export. This needs no extra trust: the checks
+already treat the export as hostile input, because a build's export is written by the submission's code too.
+
 A challenge goes through the same steps once, before its first market (`check_challenge`). That run also confirms the
 statement can be judged at all: it compiles, the theorem exists, the kernels accept it (with its `sorry`), and its
 allowed axioms really are Lean's own.
@@ -48,7 +55,8 @@ Images are built from that commit by the public [workflow](../.github/workflows/
 by version and hash in [`toolchain/toolchain.lock`](../toolchain/toolchain.lock): Lean `v4.34.0-rc2`, comparator, nanoda,
 eink0rn and lean4export, each at a fixed commit.
 
-**The submitter's code can't decide.** The design assumes the submission is hostile. Its code runs only in the
+**The submitter's code can't decide.** The design assumes the submission is hostile, and an uploaded export is no
+different. Its code runs only in the
 untrusted steps, which have no say. The checks are separate programs from a separate image (`check`), which contains
 no Lean compiler and runs no package code, and they read nothing but the export. A forged or tampered export doesn't
 help either. comparator compares it with the challenge's, and each kernel re-checks every proof in it, so a "proof"

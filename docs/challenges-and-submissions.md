@@ -160,6 +160,33 @@ end Challenge
 Before you submit, check locally that `lake build Proof` works with Lean `v4.34.0-rc2` and that
 `#print axioms Challenge.target` lists nothing beyond the three allowed axioms.
 
+## An export instead of a repository
+
+A proof can also be submitted as an **export** you built on your own machine, instead of a repository: for a proof
+whose build is too large or too slow for the platform's machines, or that you don't want to publish yet. The export
+is judged by the same checks as a repository's (comparator and the three kernels). Only the compiling happens on your
+side, so none of your code runs on the platform's machines.
+
+**Make it with the verifier's own build image**, the one the verifier's page lists by digest
+(`ghcr.io/theproofnetwork/lean-build@sha256:…`). It has the pinned Lean and `lean4export`. An export made with other
+versions isn't judged. In your package's directory, with the challenge's module, theorem and `constructive` from the
+problem's page:
+
+```sh
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/theproofnetwork/lean-build@sha256:… \
+    python3 /opt/px/make_export.py --module Proof --challenge-module Challenge --theorem Challenge.target [--constructive]
+```
+
+It compiles your module, exports the theorem with everything it stands on, and writes `export.ndjson.zst`, printing
+its sha256 and size. Upload that file on the problem's submit page ("An export you built"), or through the API
+(`POST /api/v1/exports`, then a submission with `{"export": {"sha256": …}}`). Optionally, add a link to the source. It is
+shown as unverified, because only the export is judged.
+
+The rules for what the proof must contain are the same as for a repository: the same theorem name and statement,
+built on the same definitions (the same Mathlib commit as the challenge), and only the allowed axioms. The file may be
+at most 1 GB compressed and 2 GB decompressed. The platform keeps it for a few days, and only its hash after the
+verdict. A pass on an export is public like any other: the export's sha256 is what was proved.
+
 ## Verdicts
 
 A run ends as **passed**, **rejected** or **couldn't finish**. Only *passed* resolves a market YES. Only *rejected*
@@ -176,6 +203,7 @@ counts against a submission.
 | couldn't finish | `toolchain_mismatch` | A package is fixed to another Lean version. It wasn't judged |
 | couldn't finish | `kernel_unsupported` | A kernel hit a limit (recursion depth, memory, a number too large) or doesn't support something in the proof |
 | couldn't finish | `challenge_invalid` | The challenge itself can't be judged. Never the submitter's fault |
+| couldn't finish | `export_unreadable`, `export_malformed`, `export_too_large`, `export_version` | Uploaded exports only: the file isn't zstd, isn't whole, has a line that isn't JSON, is too large decompressed, or wasn't made with the pinned Lean and exporter. Nothing about the proof was judged |
 | couldn't finish | `verifier_error` | Something broke that isn't the submission's fault: a dependency that doesn't build, a crash of a checker, the module not found, ... |
 
 The platform adds its own reasons for runs that stop before a verdict, for example when the submitter's compute quota
