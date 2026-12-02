@@ -9,9 +9,6 @@ import sys
 sys.path.insert(0, "/opt/px")
 import px  # noqa: E402
 
-AXIOMS = ["propext", "Quot.sound", "Classical.choice"]
-
-
 def read(side, job):
     commit = job[side]["commit"]
     repo = px.TMP / side
@@ -27,16 +24,6 @@ def read(side, job):
     if manifest is None:
         raise px.Bad("there is no lake-manifest.json; run `lake update` and commit it")
     return px.packages(manifest)
-
-
-def allowed(constructive):
-    """The axioms a proof may use: all of AXIOMS, or without Classical.choice for a constructive
-    challenge (#45). propext and Quot.sound always: Lean's own library rests on them."""
-    if constructive is None or constructive is False:
-        return AXIOMS
-    if constructive is True:
-        return [a for a in AXIOMS if a != "Classical.choice"]
-    raise px.Bad("the parameter constructive is true or false")
 
 
 def out(name, text):
@@ -55,7 +42,7 @@ def main(side):
             raise px.Bad(f"the submission's module may not be the challenge's, {c}, or below it")
         constructive = job["challenge"]["params"].get("constructive")
         if side == "challenge":
-            axioms = allowed(constructive)
+            axioms = px.allowed(constructive)
     except px.Bad as e:
         if side == "challenge":
             return px.verdict("decline", "challenge_invalid", f"The challenge breaks the package rules: {e}.")
@@ -63,7 +50,7 @@ def main(side):
 
     if side == "submission":
         try:
-            axioms = allowed(constructive)
+            axioms = px.allowed(constructive)
         except px.Bad as e:
             # The challenge was checked with it, so this is ours, never the submitter's.
             px.fault(f"the challenge's parameters can't be read: {e}")

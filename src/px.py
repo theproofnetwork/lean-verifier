@@ -16,6 +16,7 @@ SUBDIR = re.compile(r"^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*$")
 PACKAGE = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.«»-]*$")
 TOOLCHAIN = "v4.34.0-rc2"
 LEAN4 = "leanprover/lean4:"
+AXIOMS = ["propext", "Quot.sound", "Classical.choice"]
 
 
 def lean_version(text):
@@ -32,6 +33,16 @@ def lean_version(text):
 
 class Bad(Exception):
     """The package breaks a rule."""
+
+
+def allowed(constructive):
+    """The axioms a proof may use: all of AXIOMS, or without Classical.choice for a constructive
+    challenge (#45). propext and Quot.sound always: Lean's own library rests on them."""
+    if constructive is None or constructive is False:
+        return AXIOMS
+    if constructive is True:
+        return [a for a in AXIOMS if a != "Classical.choice"]
+    raise Bad("the parameter constructive is true or false")
 
 
 def job():

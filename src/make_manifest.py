@@ -67,6 +67,8 @@ print(json.dumps({
         "submission": {"fields": {"module": {"type": "string", "label": "Module", "format": "lean_module"}}},
     },
     "groups": {"ask": group(SMALL), "plan": group(SMALL), "toolchain": group(SMALL), "deps": group(BUILD), "build": group(BUILD),
+               # Decompressing an upload: zstd's window (1 GiB at most) beside the stream it checks.
+               "unpack": group({"cpus": 1, "memoryMb": 2048, "diskMb": 4000}),
                **{g: group(CHECK) for g in ("challenge", "comparator", "lean", "nanoda", "eink0rn")}},
     "entrypoints": {
         # Once for each challenge. What it exports is what submissions are compared with, for good.
@@ -86,5 +88,15 @@ print(json.dumps({
             check("eink0rn", ["build.export"]),
             # Of a submission, its source is kept; the export's hash is in the report.
         ], []),
+        # An export its submitter built and uploaded, zstd-compressed (proofexchange.org#33): no code of theirs runs, and the same
+        # checks judge it. `unpack` only lets through a whole file of our exporter's versions.
+        "verify_export": {"inputs": ["export", "challenge_export"], "steps": [
+            step("unpack", ["/opt/px/unpack.py"], ["job.export"],
+                 [out("export", 2000), out("config", 0.1)], image=CHECK_IMAGE, check=True),
+            check("comparator", ["unpack.config", "job.challenge_export", "unpack.export"]),
+            check("lean", ["unpack.export"]),
+            check("nanoda", ["unpack.config", "unpack.export"]),
+            check("eink0rn", ["unpack.export"]),
+        ]},
     },
 }, indent=1))

@@ -680,6 +680,48 @@ exit 1
         self.assertEqual(verdict, ("decline", "challenge_invalid"))
         self.assertRegex(log, r"The challenge's Iff(\.intro)? isn't Lean's own")
 
+    # Uploaded exports (proofexchange.org#33): the export a build made, uploaded as its submitter would, judged by `verify_export`.
+
+    def uploaded(self, text, compress=True):
+        """The submission's own export, as `verify` built it, compressed for an upload."""
+        self.judge(self.sub(text))
+        export = self.run_.files["build.export"]
+        if not compress:
+            return export
+        packed = self.root / f"upload{self.n}.zst"
+        subprocess.run(["zstd", "-q", "-f", "-19", "--check", str(export), "-o", str(packed)], check=True)
+        return packed
+
+    def judge_export(self, upload):
+        challenge = self.checked.files["build.export"]
+        params = {"challenge": {"commit": "0" * 40, "params": {"module": "Chal", "theorem": "target"}}}
+        return self.go("verify_export", {"export": upload, "challenge_export": challenge}, params)
+
+    def expect_export(self, want, upload):
+        got = self.judge_export(upload)
+        self.assertEqual(got, want, "\n".join(f"--- {k}\n{v[-3000:]}" for k, v in self.run_.logs.items()))
+
+    def test_I33_AC1_passes_an_uploaded_export_of_a_proof(self):
+        self.expect_export(("passed", "ok"), self.uploaded(PROOF))
+
+    def test_I33_AC1_judges_an_uploaded_export_with_the_same_checks(self):
+        self.expect_export(("rejected", "disallowed_axiom"), self.uploaded(CHALLENGE))
+        self.expect_export(("rejected", "statement_mismatch"), self.uploaded("theorem target : 1 + 1 = 1 + 1 := rfl\n"))
+        self.expect_export(("rejected", "statement_mismatch"), self.uploaded("theorem other : 1 + 1 = 2 := rfl\n"))
+
+    def test_I33_AC2_an_upload_that_cannot_be_read_is_no_rejection(self):
+        plain = self.uploaded(PROOF, compress=False)
+        self.expect_export(("couldnt_finish", "export_unreadable"), plain)
+        packed = self.uploaded(PROOF)
+        cut = self.root / "cut.zst"
+        cut.write_bytes(packed.read_bytes()[:-20])
+        self.expect_export(("couldnt_finish", "export_unreadable"), cut)
+        lines = plain.read_text().splitlines(keepends=True)
+        other = self.root / "other.ndjson"
+        other.write_text("".join(lines[1:]))
+        subprocess.run(["zstd", "-q", "-f", str(other), "-o", str(cut)], check=True)
+        self.expect_export(("couldnt_finish", "export_version"), cut)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,11 +31,16 @@ RUN echo '{"challenge_module": "Init", "solution_module": "Init", "theorem_names
     && test -s /init.export
 
 FROM system AS build
+# zstd and comparator are for `make_export.py`, which provers run on their own machines (proofexchange.org#33); no step uses them.
+RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
 COPY --from=toolchain /opt/lean /opt/lean
+COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
 COPY --from=tools /plan/.lake/build/bin/plan /opt/px/plan
 COPY src/px.py src/build/*.py /opt/px/
 
 FROM system AS check
+# For `unpack`: uploaded exports are zstd files (proofexchange.org#33).
+RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
 COPY --from=init /init.export /opt/px/init.export
 COPY --from=toolchain /opt/bin/nanoda_bin /opt/bin/eink0rn /opt/px/
