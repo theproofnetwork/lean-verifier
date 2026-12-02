@@ -75,7 +75,9 @@ class Verifier(unittest.TestCase):
         self.sources[(url, commit)] = bundle
         return {"name": name, "url": url, "commit": commit, **more}
 
-    def judge(self, submission, challenge=None, theorem="target", module="Sub", c_module="Chal", constructive=None):
+    def judge(self, submission, challenge=None, theorem="target", module="Sub", c_module="Chal", constructive=None,
+              export=None):
+        """export: the bytes of an uploaded export (#33 of the platform), judged as well as the commit."""
         challenge = challenge or self.lean("Chal", {"Chal.lean": CHALLENGE})
         params = {"challenge": {"commit": challenge[0], "params": {"module": c_module, "theorem": theorem,
                                                                    **({"constructive": constructive} if constructive is not None else {})}}}
@@ -84,7 +86,17 @@ class Verifier(unittest.TestCase):
             return done
         self.checked = self.run_
         params["submission"] = {"commit": submission[0], "params": {"module": module}}
-        return self.go("verify", {"submission": submission[1], "challenge_export": self.run_.files["build.export"]}, params)
+        inputs = {"submission": submission[1], "challenge_export": self.run_.files["build.export"]}
+        if export is not None:
+            (self.root / "upload").write_bytes(export)
+            inputs["export"] = self.root / "upload"
+        return self.go("verify", inputs, params)
+
+    def built_export(self, text):
+        """What the verifier exports of a submission, zstd-compressed, as a submitter would upload it."""
+        self.judge(self.sub(text))
+        return subprocess.run(["zstd", "-q", "-c", "--long=30"], input=self.run_.files["build.export"].read_bytes(),
+                              stdout=subprocess.PIPE, check=True).stdout
 
     def go(self, entry, inputs, params):
         self.n += 1
@@ -122,6 +134,25 @@ class Verifier(unittest.TestCase):
         self.sources[(url, commit)] = bundle
         need = {"name": "Below", "url": url, "commit": commit}
         self.expect(("passed", "ok"), self.sub("import Below\ntheorem target : 1 + 1 = 2 := below\n", requires=[need]))
+
+    def test_checks_an_uploaded_export_as_well(self):
+        export = self.built_export(PROOF)
+        self.expect(("passed", "ok"), self.sub(PROOF), export=export)
+        self.assertIn("upload_lean", self.run_.verdicts)
+
+    def test_without_an_upload_runs_none_of_its_checks(self):
+        self.expect(("passed", "ok"), self.sub(PROOF))
+        self.assertFalse([s for s in self.run_.verdicts if s.startswith(("unpack", "upload_"))])
+
+    def test_rejects_an_uploaded_export_of_another_statement(self):
+        # The commit is fine; the upload states something else, and both must pass.
+        export = self.built_export("theorem target : 1 + 1 = 1 + 1 := rfl\n")
+        self.expect(("rejected", "statement_mismatch"), self.sub(PROOF), export=export)
+
+    def test_an_upload_that_cant_be_read_is_no_rejection(self):
+        self.expect(("couldnt_finish", "export_unreadable"), self.sub(PROOF), export=b"not zstd")
+        not_an_export = subprocess.run(["zstd", "-q", "-c"], input=b"garbage\n", stdout=subprocess.PIPE).stdout
+        self.expect(("couldnt_finish", "export_invalid"), self.sub(PROOF), export=not_an_export)
 
     def test_rejects_a_proof_that_does_not_compile(self):
         self.expect(("rejected", "build_failed"), self.sub("theorem target : 1 + 1 = 2 := by omg\n"))

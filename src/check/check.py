@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""check.py <challenge|comparator|lean|nanoda|eink0rn> [of_challenge]: one check, on exports that no check
+"""check.py <challenge|comparator|lean|nanoda|eink0rn> [of_challenge|upload]: one check, on exports that no check
 wrote. Rejects only on positive evidence; anything that could also come from a
-limit, an unsupported feature or a fault isn't one."""
+limit, an unsupported feature or a fault isn't one. `upload`: of the export the submitter uploaded, as
+`unpack` left it, instead of the one built from the commit."""
 import json
 import re
 import subprocess
@@ -11,7 +12,8 @@ sys.path.insert(0, "/opt/px")
 import px  # noqa: E402
 
 OF_CHALLENGE = sys.argv[2:] == ["of_challenge"]
-EXPORT = "/in/build.export"
+UPLOAD = sys.argv[2:] == ["upload"]
+EXPORT = "/in/unpack.export" if UPLOAD else "/in/build.export"
 # Lean's own axioms and the kernel's built-in constants with all they stand on, from Init (Dockerfile).
 INIT_EXPORT = "/opt/px/init.export"
 MISMATCH = (
@@ -41,7 +43,13 @@ def error_of(err):
 
 
 def comparator():
-    code, _, err = run("/opt/px/comparator", "--compare", "/in/ask.config")
+    config = "/in/ask.config"
+    if UPLOAD:
+        # The same rules (module, theorem, axioms), with the uploaded export as the solution.
+        with open("/tmp/upload.json", "w") as f:
+            json.dump({**json.loads(open(config).read()), "solution_export": EXPORT}, f)
+        config = "/tmp/upload.json"
+    code, _, err = run("/opt/px/comparator", "--compare", config)
     message = error_of(err)
     if code == 0:
         return "accept", "ok", ""
@@ -154,6 +162,8 @@ def eink0rn():
 
 status, reason, message = {"challenge": challenge, "comparator": comparator, "lean": lean, "nanoda": nanoda,
                            "eink0rn": eink0rn}[sys.argv[1]]()
+if UPLOAD and message:
+    message = f"The uploaded export: {message}"
 if OF_CHALLENGE and status == "reject":
     # Whoever proved it would be rejected for what the challenge contains.
     status, reason = "decline", "challenge_invalid"

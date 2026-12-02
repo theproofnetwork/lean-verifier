@@ -36,6 +36,8 @@ COPY --from=tools /plan/.lake/build/bin/plan /opt/px/plan
 COPY src/px.py src/build/*.py /opt/px/
 
 FROM system AS check
+# To unpack an export a submitter uploaded (unpack.py).
+RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
 COPY --from=init /init.export /opt/px/init.export
 COPY --from=toolchain /opt/bin/nanoda_bin /opt/bin/eink0rn /opt/px/

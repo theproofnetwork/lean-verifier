@@ -160,6 +160,23 @@ end Challenge
 Before you submit, check locally that `lake build Proof` works with Lean `v4.34.0-rc2` and that
 `#print axioms Challenge.target` lists nothing beyond the three allowed axioms.
 
+## An uploaded export
+
+Beside the repository, a submission may carry the proof's export, built and compressed on your own machine (the
+file `export` of the submission; `POST /api/v1/uploads`, then name its sha256 in `locator.files`). It **adds checks
+and replaces none**: the commit is still built and checked as above, and the export is then judged by the same checks
+as the one built from it (comparator against the challenge's export, the Lean kernel, nanoda and eink0rn). The
+submission passes only if both do.
+
+- **Make it with the verifier's versions:** Lean `v4.34.0-rc2` and the lean4export in the `build` image. Export the
+  declarations that `comparator --print-export-targets <config>` (in the `check` image) prints for the challenge's
+  rules, e.g. `lean4export Proof -- $(cat targets) > export`. An export in another format can't be judged.
+- **Compress it with zstd**, with a window of at most 1 GiB (`zstd -19 --long=30 export`). At most 1 GB compressed
+  and 2,000 MB unpacked.
+- **It is only bytes to us.** The `unpack` check decompresses it with a memory limit and requires one JSON object a
+  line, as lean4export writes. A file it can't read ends as *couldn't finish* (`export_unreadable`,
+  `export_invalid`), never as a rejection. Nothing in it runs.
+
 ## Verdicts
 
 A run ends as **passed**, **rejected** or **couldn't finish**. Only *passed* resolves a market YES. Only *rejected*
@@ -176,6 +193,7 @@ counts against a submission.
 | couldn't finish | `toolchain_mismatch` | A package is fixed to another Lean version. It wasn't judged |
 | couldn't finish | `kernel_unsupported` | A kernel hit a limit (recursion depth, memory, a number too large) or doesn't support something in the proof |
 | couldn't finish | `challenge_invalid` | The challenge itself can't be judged. Never the submitter's fault |
+| couldn't finish | `export_unreadable`, `export_invalid` | The uploaded export isn't a zstd file the limits allow, or isn't lean4export's output |
 | couldn't finish | `verifier_error` | Something broke that isn't the submission's fault: a dependency that doesn't build, a crash of a checker, the module not found, ... |
 
 The platform adds its own reasons for runs that stop before a verdict, for example when the submitter's compute quota
@@ -194,6 +212,7 @@ These limits come from the machines the steps run on and from the platform. A co
 | Dependencies | 100 |
 | Compiling (`deps`, `compile`, `build`) | 2 CPUs, 6,000 MB of memory, 20,000 MB of disk per step |
 | Each check (comparator and each kernel) | 1 CPU, 4,096 MB of memory |
+| An uploaded export | 1 GB compressed (zstd, window at most 1 GiB), 2,000 MB unpacked |
 | Kernels | their own limits on recursion depth and on the size of numbers they compute with (Lean's kernel refuses to compute with very large numbers) |
 
 A long compile that runs out of compute quota is saved and continues in a later run.

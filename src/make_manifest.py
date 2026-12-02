@@ -8,6 +8,9 @@ MB = 1_000_000
 BUILD = {"cpus": 2, "memoryMb": 6000, "diskMb": 20000}
 CHECK = {"cpus": 1, "memoryMb": 4096, "diskMb": 4000}
 SMALL = {"cpus": 1, "memoryMb": 2048, "diskMb": 4000}
+# An uploaded export: at most this much compressed, and unpacked as much as one we build may be.
+UPLOAD_MB = 1000
+UNPACKED_MB = 2000
 
 
 def group(resources, least=None):
@@ -45,8 +48,22 @@ def compiled(side):
     ]
 
 
-def check(name, inputs, *more):
-    return step(name, ["/opt/px/check.py", name, *more], inputs, image=CHECK_IMAGE, check=True)
+def check(name, inputs, *more, kind=None):
+    return step(name, ["/opt/px/check.py", kind or name, *more], inputs, image=CHECK_IMAGE, check=True)
+
+
+def uploaded():
+    """The submitter's own export (#33 of the platform), when one was uploaded: unpacked, then judged by the same
+    checks as the export built from the commit. Only bytes are read; nothing of the file runs. Both must pass."""
+    return [
+        step("unpack", ["/opt/px/unpack.py"], ["job.export"], [out("export", UNPACKED_MB)], image=CHECK_IMAGE,
+             check=True),
+        check("upload_comparator", ["ask.config", "job.challenge_export", "unpack.export"], "upload",
+              kind="comparator"),
+        check("upload_lean", ["unpack.export"], "upload", kind="lean"),
+        check("upload_nanoda", ["ask.config", "unpack.export"], "upload", kind="nanoda"),
+        check("upload_eink0rn", ["unpack.export"], "upload", kind="eink0rn"),
+    ]
 
 
 def entry(inputs, steps, evidence, **more):
@@ -64,10 +81,17 @@ print(json.dumps({
             "constructive": {"type": "boolean", "label": "Constructive", "optional": True,
                              "description": "A proof may not use Classical.choice, nor may the statement's definitions (so no real numbers or Mathlib's classical instances). Otherwise propext, Quot.sound and Classical.choice are allowed."},
         }},
-        "submission": {"fields": {"module": {"type": "string", "label": "Module", "format": "lean_module"}}},
+        "submission": {
+            "fields": {"module": {"type": "string", "label": "Module", "format": "lean_module"}},
+            "files": {"export": {
+                "label": "Export", "maxBytes": UPLOAD_MB * MB, "format": "zstd",
+                "description": "Optional: the proof's export by this verifier's lean4export, compressed with zstd "
+                               "(window at most --long=30). Checked as well as the commit, never instead."}},
+        },
     },
     "groups": {"ask": group(SMALL), "plan": group(SMALL), "toolchain": group(SMALL), "deps": group(BUILD), "build": group(BUILD),
-               **{g: group(CHECK) for g in ("challenge", "comparator", "lean", "nanoda", "eink0rn")}},
+               **{g: group(CHECK) for g in ("challenge", "comparator", "lean", "nanoda", "eink0rn", "unpack",
+                                            "upload_comparator", "upload_lean", "upload_nanoda", "upload_eink0rn")}},
     "entrypoints": {
         # Once for each challenge. What it exports is what submissions are compared with, for good.
         "check_challenge": entry(["challenge"], [
@@ -78,13 +102,15 @@ print(json.dumps({
             check("nanoda", ["ask.config", "build.export"], "of_challenge"),
             check("eink0rn", ["build.export"], "of_challenge"),
         ], ["build.export"], results={"challenge_export": "build.export"}),
-        "verify": entry(["submission", "challenge_export"], [
+        # With an uploaded export, also its checks; without one, the platform leaves them out of the run.
+        "verify": entry(["submission", "challenge_export", "export"], [
             *compiled("submission"),
             check("comparator", ["ask.config", "job.challenge_export", "build.export"]),
             check("lean", ["build.export"]),
             check("nanoda", ["ask.config", "build.export"]),
             check("eink0rn", ["build.export"]),
-            # Of a submission, its source is kept; the export's hash is in the report.
+            *uploaded(),
+            # Of a submission, its source is kept; the exports' hashes are in the report.
         ], []),
     },
 }, indent=1))

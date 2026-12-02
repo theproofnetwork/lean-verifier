@@ -22,6 +22,8 @@ Mathlib and any dependency that works with its Lean version.
 | `build` | build | Exports the theorem with everything it depends on |
 | `comparator` | check | Statement unchanged, axioms allowed |
 | `lean`, `nanoda`, `eink0rn` | check | One kernel each, in a sandbox of its own, on the same bytes |
+| `unpack` | check | Only with an uploaded export: decompresses it (zstd, at most 1 GiB of window) and checks that each line is a JSON object; declines what it can't read |
+| `upload_comparator`, `upload_lean`, `upload_nanoda`, `upload_eink0rn` | check | The same checks, on the uploaded export. Without one, the platform leaves these steps out |
 
 `check_challenge` is the first half, for the challenge, once before its first market. Its export is what every
 submission is compared with.
@@ -37,7 +39,7 @@ findings, or a rejection by the Lean kernel or eink0rn. nanoda can't reject: it 
     docker build -f Dockerfile --target build -t lean-build ..   # and check; then unpack both
     git clone https://github.com/theproofnetwork/proofexchange.org ../../proofexchange.org   # its local tool
     BUILD_ROOTFS=… CHECK_ROOTFS=… python3 test/test_verifier.py
-    python3 test/test_dep_aliases.py; python3 test/test_compile_plan.py   # without images
+    python3 test/test_dep_aliases.py; python3 test/test_compile_plan.py; python3 test/test_unpack.py   # without images
 
 `PROOFEXCHANGE=<checkout>` uses another checkout of proofexchange.org.
 
