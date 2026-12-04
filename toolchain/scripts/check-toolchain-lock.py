@@ -11,6 +11,9 @@ def check(lock):
     data = json.loads(lock.read_text(encoding="utf-8"))
     errors = []
 
+    if not re.fullmatch(r"[a-f0-9]{40}", data["mathlib_fixture"]["commit"]):
+        errors.append("mathlib_fixture.commit must be a full lowercase Git SHA-1")
+
     archives = {
         "lean": data["lean"],
         "build_toolchains.rust": data["build_toolchains"]["rust"],

@@ -61,3 +61,22 @@ with the manifest that `src/make_manifest.py` prints. To build the images from s
 `ghcr.io/theproofnetwork/lean-build` and `lean-check` by digest. Both images are built from the same toolchain lock
 used by the tests. The workflow prints the manifest and the `versions` to register:
 the repository URL, the commit, and the folder `src`.
+
+### Dependency updates
+
+The [dependency update workflow](.github/workflows/update-toolchain.yml) runs weekly and on demand from the default
+branch. It proposes one lockfile PR for Lean, comparator, its pinned lean4export, and the matching Mathlib test
+fixture. It prefers stable Lean releases. Set the repository variable `LEAN_UPDATE_ALLOW_RC` to `true` to also
+consider Lean release candidates. The workflow proposes separate PRs for stable nanoda and eink0rn tags that descend
+from their current pins. Renovate handles the Ubuntu 24.04 image digest and the GitHub Actions it finds in workflows.
+
+Install Renovate for the repository to enable its PRs. For toolchain PRs, install a GitHub App on this repository
+with write access to contents and pull requests. Set the Actions variable `TOOLCHAIN_UPDATE_APP_CLIENT_ID` and the
+Actions secret `TOOLCHAIN_UPDATE_APP_PRIVATE_KEY` from that App. The App token lets the generated PRs trigger CI.
+Without the App variable, the workflow reports candidates in its logs and job summary.
+
+Review the candidate's upstream changes and the CI results before merging. Update the comparator patches in the PR
+if upstream changes prevent them from applying. The updater leaves open PRs available for these edits. CI builds both
+images, checks verdicts through all three kernels, and compiles and exports a module that imports the pinned Mathlib
+fixture. Challenge and submission dependencies are still resolved by their own Lake manifests. After merging, use the
+normal release workflow to publish and register a new verifier version.

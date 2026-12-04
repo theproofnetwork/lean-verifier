@@ -12,7 +12,8 @@ FROM system AS toolchain-inputs
 RUN apt-get update && apt-get install -y --no-install-recommends binutils curl file jq \
     && rm -rf /var/lib/apt/lists/*
 COPY toolchain/ /toolchain/
-RUN python3 /toolchain/scripts/check-toolchain-lock.py /toolchain/toolchain.lock
+RUN python3 /toolchain/scripts/check-toolchain-lock.py /toolchain/toolchain.lock \
+    && jq -er .lean.version /toolchain/toolchain.lock >/lean-version
 
 FROM toolchain-inputs AS toolchain
 RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
@@ -47,6 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf 
 COPY --from=toolchain /opt/lean /opt/lean
 COPY --from=toolchain /opt/bin/comparator /opt/px/comparator
 COPY --from=tools /plan/.lake/build/bin/plan /opt/px/plan
+COPY --from=toolchain-inputs /lean-version /opt/px/lean-version
 COPY src/px.py src/build/*.py /opt/px/
 
 FROM system AS check
@@ -55,4 +57,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgmp10 zstd &
 COPY --from=toolchain /opt/bin/comparator /opt/px/comparator
 COPY --from=init /init.export /opt/px/init.export
 COPY --from=kernels /opt/bin/nanoda_bin /opt/bin/eink0rn /opt/px/
+COPY --from=toolchain-inputs /lean-version /opt/px/lean-version
 COPY src/px.py src/check/*.py /opt/px/
