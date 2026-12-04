@@ -1,3 +1,2 @@
-# Everything checks out with LF on every platform (the pre-commit hooks enforce
-# LF, and scripts and workflows run on Linux runners).
+# Use LF on every platform for the scripts and workflows that run on Linux.
 * text=auto eol=lf

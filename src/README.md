@@ -50,11 +50,19 @@ It writes `export.ndjson.zst` and prints its sha256 and size. Upload it on the p
 ## Tests
 
     docker build -f Dockerfile --target build -t lean-build ..   # and check; then unpack both
+    python3 ../toolchain/scripts/check-toolchain-lock.py
     git clone https://github.com/theproofnetwork/proofexchange.org ../../proofexchange.org   # its local tool
     BUILD_ROOTFS=… CHECK_ROOTFS=… python3 test/test_verifier.py
     python3 test/test_dep_aliases.py; python3 test/test_compile_plan.py; python3 test/test_unpack.py   # without images (unpack needs zstd)
 
 `PROOFEXCHANGE=<checkout>` uses another checkout of proofexchange.org.
+
+## Building the toolchain
+
+The Dockerfile builds lean4export and the patched comparator with the locked Lean release. The check target also
+builds nanoda and eink0rn with the locked Rust and GHC releases. Update the source commits and compiler archive
+hashes in [`toolchain.lock`](../toolchain/toolchain.lock). When changing comparator or lean4export, keep the exporter
+commit in comparator's Lake manifest in sync with the exporter pin and rebuild both images.
 
 ## Lean versions
 
