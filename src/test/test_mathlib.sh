@@ -19,7 +19,7 @@ test "$(git rev-parse HEAD)" = "$commit"
 test "$(cat lean-toolchain)" = "leanprover/lean4:$version"
 test "$(cat /opt/px/lean-version)" = "$version"
 
-lake build +Mathlib.Data.Nat.Init
+lake build --no-cache +Mathlib.Data.Nat.Init
 cat >VerifierSmoke.lean <<'LEAN'
 module
 
