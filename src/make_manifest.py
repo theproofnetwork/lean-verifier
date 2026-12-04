@@ -40,7 +40,7 @@ def compiled(side):
         step("compile", ["/opt/px/compile.py", side], [f"job.{side}", "plan.packages", "plan.own", "deps.archive"],
              [out("archive", 10000, grows=True)], group="build", untrusted=True, **fails),
         step("build", ["/opt/px/export.py", side],
-             [f"job.{side}", "ask.targets", "plan.packages", "deps.archive", "compile.archive"],
+             [f"job.{side}", "ask.targets", "plan.packages", "plan.own", "deps.archive", "compile.archive"],
              [out("export", 2000)], untrusted=True),
     ]
 

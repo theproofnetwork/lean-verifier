@@ -30,10 +30,17 @@ RUN echo '{"challenge_module": "Init", "solution_module": "Init", "theorem_names
     && LEAN_PATH=/opt/lean/lib/lean xargs -a /init.targets lean4export Init -- >/init.export \
     && test -s /init.export
 
+FROM toolchain AS build-toolchain
+# Source browsing and editor indexes are unnecessary for compiling or exporting proofs.
+# Keep the split oleans and IR for imports, and the native tools and libraries for
+# Lake packages with precompiled modules or native targets (including make_export.py).
+RUN rm -rf /opt/lean/src/lean \
+    && find /opt/lean/lib/lean -type f -name '*.ilean' -delete
+
 FROM system AS build
 # zstd and comparator are for `make_export.py`, which provers run on their own machines (proofexchange.org#33); no step uses them.
 RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
-COPY --from=toolchain /opt/lean /opt/lean
+COPY --from=build-toolchain /opt/lean /opt/lean
 COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
 COPY --from=tools /plan/.lake/build/bin/plan /opt/px/plan
 COPY src/px.py src/build/*.py /opt/px/

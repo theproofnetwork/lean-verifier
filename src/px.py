@@ -190,6 +190,42 @@ def deps():
     return f"--packages={TMP}/overrides.json"
 
 
+def lean_path(own, ws, *, root_lib=None):
+    """Lake's workspace search order with library directories rebased onto the mounted archives."""
+    def relative(path):
+        if not isinstance(path, str) or any(c in path for c in (os.pathsep, "\0")) or os.path.isabs(path) \
+                or os.path.normpath(path).split(os.sep, 1)[0] == "..":
+            raise Bad("a search directory is outside its package or cannot be used in LEAN_PATH")
+        return path
+
+    entries = own.get("leanPath") if isinstance(own, dict) else None
+    if not isinstance(entries, list):
+        raise Bad("no search path")
+    packages = {p["name"]: (p.get("item", i), p.get("subDir", ""))
+                for i, p in enumerate(json.loads((IN / "plan.packages").read_text()))}
+    found, roots = [], 0
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 2:
+            raise Bad("not a search path entry")
+        name, lib = entry
+        lib = relative(lib)
+        if name is None:
+            if root_lib is not None and lib != root_lib:
+                raise Bad("the package's modules go elsewhere")
+            roots += 1
+            found.append(ws / lib)
+        elif isinstance(name, str) and name in packages:
+            item, sub = packages[name]
+            if type(item) is not int or item < 0:
+                raise Bad("invalid dependency archive index")
+            found.append(IN / f"deps-{item}.archive" / relative(sub) / lib)
+        else:
+            raise Bad(f"no archive for {str(name)[:200]!r}")
+    if roots != 1:
+        raise Bad("expected one search directory for the root package")
+    return os.pathsep.join(map(str, found))
+
+
 def again():
     """Keep what is there, and go on in another run."""
     sys.exit(75)

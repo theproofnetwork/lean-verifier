@@ -77,7 +77,7 @@ class Plan(unittest.TestCase):
 
     def test_what_lake_does_beyond_lean_is_left_to_it(self):
         self.files("Sub.lean")
-        self.refused(module("Sub"), lake=["Sub uses the module system"])
+        self.refused(module("Sub", isModule=True), lake=["Sub is precompiled"])
         for plan in (None, [], "x", {"modules": []}, {"modules": "x"}, {"modules": [module("Sub")] * 2},
                      {"modules": [module("Sub")] * (compile.MAX_MODULES + 1)}):
             with self.assertRaises(compile.Lake):
@@ -86,19 +86,35 @@ class Plan(unittest.TestCase):
     def test_arguments_and_options_must_be_plain(self):
         self.files("Sub.lean")
         for k, v in (("args", "-Dx=1"), ("args", [1]), ("args", ["a\0b"]), ("options", []), ("options", {"x": {"y": 1}}),
-                     ("options", {"x": [1]}), ("package", 1), ("imports", "Sub.A"), ("imports", [1])):
+                     ("options", {"x": [1]}), ("package", 1), ("imports", "Sub.A"), ("imports", [1]), ("isModule", "true")):
             self.refused(module("Sub") | {k: v})
         got = compile.modules_of({"modules": [module("Sub", args=["-DmaxHeartbeats=1"], options={"autoImplicit": False})]}, self.ws)
         self.assertEqual((got[0]["args"], got[0]["options"]), (["-DmaxHeartbeats=1"], {"autoImplicit": False}))
 
+    def test_module_resume_requires_all_parts_and_cleanup_removes_them(self):
+        self.files("Sub.lean")
+        mod, = compile.modules_of({"modules": [module("Sub", isModule=True)]}, self.ws)
+        artifacts = compile.outputs(self.ws, mod)
+        self.assertEqual({p.name for p in artifacts},
+                         {"Sub.olean", "Sub.olean.server", "Sub.olean.private", "Sub.ilean", "Sub.ir", "Sub.ir.sig", "Sub.c"})
+        self.files(mod["trace"], mod["setup"], *(str(p.relative_to(self.ws)) for p in artifacts))
+        (self.ws / mod["trace"]).write_text("{}")
+        self.assertTrue(compile.done(self.ws, mod))
+        for path in artifacts:
+            path.unlink()
+            self.assertFalse(compile.done(self.ws, mod))
+            path.touch()
+        compile.clear(self.ws, mod)
+        self.assertFalse(any(p.exists() for p in [*artifacts, self.ws / mod["trace"], self.ws / mod["setup"]]))
+
 
 class LeanPath(unittest.TestCase):
-    def path(self, entries, packages):
+    def path(self, entries, packages, root_lib=LIB):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "plan.packages").write_text(json.dumps(packages))
             old, compile.px.IN = compile.px.IN, Path(d)
             try:
-                return compile.lean_path({"leanPath": entries}, Path("/out/archive")).replace(d, "/in")
+                return compile.px.lean_path({"leanPath": entries}, Path("/out/archive"), root_lib=root_lib).replace(d, "/in")
             finally:
                 compile.px.IN = old
 
@@ -112,8 +128,13 @@ class LeanPath(unittest.TestCase):
         packages = [{"name": "Low", "subDir": "", "item": 0}]
         for entries in ([["Other", LIB], [None, LIB]], [["Low", "../x"], [None, LIB]], [["Low", "/etc"], [None, LIB]],
                         [["Low", LIB]], [[None, LIB], [None, LIB]], [[None, "build/lib"]], "x", [["Low"]]):
-            with self.assertRaises(compile.Lake):
+            with self.assertRaises(compile.px.Bad):
                 self.path(entries, packages)
+
+    def test_export_accepts_custom_library_directories_and_legacy_archive_indices(self):
+        packages = [{"name": "Dep", "subDir": "nested"}]
+        self.assertEqual(self.path([["Dep", "custom/lib"], [None, "build space/lib"]], packages, root_lib=None),
+                         "/in/deps-0.archive/nested/custom/lib:/out/archive/build space/lib")
 
 
 if __name__ == "__main__":

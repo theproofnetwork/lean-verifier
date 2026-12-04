@@ -2,6 +2,7 @@
 import Lake
 import Lake.Load
 import Lake.Build.Run
+import Lean.Compiler.Options
 open Lake Lean System
 
 def configOpts (opts : NameMap String) : Json :=
@@ -14,6 +15,7 @@ def own (ws : Workspace) (mod : Lake.Module) (imports : Array Lake.Module) : Fet
   let rel (m : Lake.Module) (p : FilePath) := toJson (relPathFrom m.pkg.dir p).toString
   let mut lake : Array String := #[]
   let mut mods := #[]
+  let mut rootPackages : NameMap Nat := {}
   unless ws.root.extraDepTargets.isEmpty && ws.root.externLibs.isEmpty do
     lake := lake.push "the package has extra targets or external libraries"
   for m in imports.push mod do
@@ -22,10 +24,16 @@ def own (ws : Workspace) (mod : Lake.Module) (imports : Array Lake.Module) : Fet
     -- Lake would have to tell them apart. Every import a package has is one of these modules.
     if (ws.findModules m.name).size > 1 && lake.size < 20 then
       lake := lake.push s!"more than one package has {m.name}"
+    -- LEAN_PATH resolves by top-level module name, whereas Lake can select each artifact separately.
+    let root := m.name.getRoot
+    if let some idx := rootPackages.find? root then
+      if idx != m.pkg.wsIdx && lake.size < 20 then
+        lake := lake.push s!"more than one package provides modules under {root}"
+    rootPackages := rootPackages.insert root m.pkg.wsIdx
     unless isOwn m do continue
     let input ← (← m.input.fetch).await
-    if input.header.isModule then
-      lake := lake.push s!"{m.name} uses the module system"
+    if input.header.isModule && Compiler.compiler.postponeCompile.get m.leanOptions.toOptions then
+      lake := lake.push s!"{m.name} needs separate IR compilation"
     let lib := m.lib
     unless lib.extraDepTargets.isEmpty && lib.config.needs.isEmpty && lib.dynlibs.isEmpty && lib.plugins.isEmpty do
       lake := lake.push s!"the library of {m.name} needs other targets, shared libraries or plugins"
@@ -33,6 +41,7 @@ def own (ws : Workspace) (mod : Lake.Module) (imports : Array Lake.Module) : Fet
     mods := mods.push <| Json.mkObj [
       ("name", toJson m.name), ("src", rel m m.leanFile), ("olean", rel m m.oleanFile), ("ilean", rel m m.ileanFile),
       ("c", rel m m.cFile), ("setup", rel m m.setupFile), ("trace", rel m m.traceFile),
+      ("isModule", toJson input.header.isModule),
       ("args", toJson (m.weakLeanArgs ++ m.leanArgs)), ("options", toJson m.leanOptions), ("package", toJson m.pkg.id?),
       -- Transitively, also through other packages: each is compiled after these.
       ("imports", toJson ((trans.filter isOwn).map (·.name)))]

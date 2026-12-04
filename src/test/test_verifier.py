@@ -565,7 +565,8 @@ exit 1
     def compiled(self):
         """The compiled files of the last run's compile step, by path."""
         lib = self.run_.files["compile.archive"] / ".lake/build/lib/lean"
-        return {str(f.relative_to(lib)): f.read_bytes() for f in sorted(lib.rglob("*")) if f.suffix in (".olean", ".ilean")}
+        parts = (".olean", ".ilean", ".olean.server", ".olean.private", ".ir", ".ir.sig")
+        return {str(f.relative_to(lib)): f.read_bytes() for f in sorted(lib.rglob("*")) if f.name.endswith(parts)}
 
     MODULES = {"Sub/A.lean": "import Dep\ndef a := two\n", "Sub/B.lean": "import Sub.A\ntheorem b : a = 2 := rfl\n",
                "Sub/C.lean": "import Sub.A\nimport Sub.B\ndef c := a\n", "Sub.lean": "import Sub.C\nimport Sub.B\ntheorem target : 1 + 1 = 2 := b\n"}
@@ -618,14 +619,39 @@ exit 1
         self.expect(("rejected", "build_failed"), self.lean("Sub", {"Sub/A.lean": "->/etc/passwd", "Sub.lean": "import Sub.A\n" + PROOF}))
         self.assertIn("reached through a link", self.run_.logs["compile"])
 
-    def test_the_module_system_is_left_to_lake(self):
-        self.expect(("passed", "ok"), self.sub("module\n\npublic theorem target : 1 + 1 = 2 := by rfl\n"))
-        self.assertIn("Lake compiles the package: Sub uses the module system", self.run_.logs["compile"])
+    def test_compiles_and_exports_module_system_proofs(self):
+        dep = self.dependency("Dep", {"Dep.lean": 'module\npublic meta import Lean\n\npublic meta section\n'
+                                                'macro "prove_two" : tactic => `(tactic| rfl)\nend\n'})
+        sub = self.lean("Sub", {"Sub/A.lean": "module\nmeta import Dep\n\nprivate theorem helper : 1 + 1 = 2 := by prove_two\n",
+                                "Sub.lean": "module\nimport all Sub.A\n\npublic theorem target : 1 + 1 = 2 := helper\n"},
+                        requires=[dep])
+        self.expect(("passed", "ok"), sub)
+        log = self.run_.logs["compile"]
+        self.assertNotIn("Lake compiles the package", log)
+        self.assertLess(log.index("✔ Built Sub.A"), log.index("✔ Built Sub ("))
+        direct = self.compiled()
+        self.assertEqual(len(direct), 12)
+        export = self.run_.files["build.export"].read_bytes()
+        self.assertTrue(export)
+        shutil.rmtree(self.root / "cache")
+        self.lake_compiles()
+        self.expect(("passed", "ok"), sub)
+        self.assertIn("Lake compiles the package: forced", self.run_.logs["compile"])
+        self.assertEqual(self.compiled(), direct)
+        self.assertEqual(self.run_.files["build.export"].read_bytes(), export)
+
+    def test_precompiled_modules_still_use_lake_and_its_native_toolchain(self):
+        config = TOML.format(n="Sub", lib="Sub", requires="precompileModules = true\n")
+        sub = self.lean("Sub", {"lakefile.toml": config, "Sub/A.lean": "module\n\npublic def two : Nat := 2\n",
+                                "Sub.lean": "module\nimport Sub.A\n\npublic theorem target : 1 + 1 = 2 := rfl\n"})
+        self.expect(("passed", "ok"), sub)
+        self.assertIn("Sub.A is precompiled", self.run_.logs["compile"])
+        self.assertTrue(any(self.run_.files["compile.archive"].rglob("*.so")))
 
     def test_a_package_built_elsewhere_is_left_to_lake(self):
         # compile.py writes only where Lake would by default; the plan's own paths (untrusted) aren't followed.
         # (`Sub` is Lean's class of subtraction, so the library has another name.)
-        lakefile = 'import Lake\nopen Lake DSL\npackage Sub where\n  buildDir := "out"\nlean_lib Proof where\n  roots := #[`Sub]\n'
+        lakefile = 'import Lake\nopen Lake DSL\npackage Sub where\n  buildDir := "custom out"\nlean_lib Proof where\n  roots := #[`Sub]\n'
         self.expect(("passed", "ok"), self.lean("Sub", {"Sub.lean": PROOF}, lakefile=lakefile))
         self.assertIn("Lake compiles the package: Sub is compiled to another place", self.run_.logs["compile"])
 

@@ -49,10 +49,12 @@ def main(side):
         sys.exit(1)
     result = json.loads((px.TMP / "plan.json").read_text())
     plan = result["packages"]
-    own = json.dumps(result.get("own"))
-    if len(own) > OWN_BYTES or len((result.get("own") or {}).get("modules") or []) > OWN_MODULES:
-        own = json.dumps({"lake": ["too many modules"]})
-    (px.OUT / "own").write_text(own)
+    own = result["own"]
+    text = json.dumps(own)
+    if len(text) > OWN_BYTES or len(own["modules"]) > OWN_MODULES:
+        # Export still needs the search path after Lake compiles the package.
+        text = json.dumps({"lake": ["too many modules"], "leanPath": own["leanPath"]})
+    (px.OUT / "own").write_text(text)
 
     by_name = {p["name"]: p for p in plan}
 
