@@ -253,11 +253,20 @@ def main(side):
             raise Lake(f"the plan lacks {module}")
     except (Lake, px.Bad, OSError, ValueError, KeyError, TypeError, RecursionError) as e:
         print(f"Lake compiles the package: {str(e)[:500]}", flush=True)
-        code = px.build(["lake", "build", "--no-cache", px.deps(), f"+{module}"], ws)
+        overrides = px.deps()
+        code = px.build(["lake", "build", "--no-cache", overrides, f"+{module}"], ws)
+        if not code:
+            # A Lake configuration can depend on the directory in which it was loaded.
+            search = subprocess.check_output(["lake", overrides, "env", "/usr/bin/printenv", "LEAN_PATH"],
+                                             cwd=ws, env=px.lake_env(), text=True).rstrip("\n")
+            saved_path = ws / px.LAKE_SEARCH_PATH
+            saved_path.parent.mkdir(exist_ok=True)
+            saved_path.write_text(search)
     else:
         code = direct(ws, modules, path)
         if code == 126:
             sys.exit(code)
+        (ws / px.LAKE_SEARCH_PATH).unlink(missing_ok=True)
     if code:
         # Only its own code is its fault.
         for i, p in enumerate(json.loads((px.IN / "plan.packages").read_text())):

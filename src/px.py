@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 IN, OUT, TMP = Path("/in"), Path("/out"), Path("/tmp")
+LAKE_SEARCH_PATH = Path(".lake/px-lean-path")
 COMMIT = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 MODULE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 URL = re.compile(r"^https://[a-z0-9.-]+(:443)?/[A-Za-z0-9._~%/-]+$")

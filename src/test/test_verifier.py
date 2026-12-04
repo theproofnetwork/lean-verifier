@@ -666,6 +666,24 @@ exit 1
         self.expect(("passed", "ok"), self.lean("Sub", {"Sub.lean": PROOF}, lakefile=lakefile))
         self.assertIn("Lake compiles the package: Sub is compiled to another place", self.run_.logs["compile"])
 
+    def test_export_uses_the_library_directory_resolved_by_lake_during_compile(self):
+        lakefile = '''import Lake
+open Lake DSL
+package Sub where
+  buildDir := System.FilePath.mk (run_io do
+    if ← (System.FilePath.mk "release-profile").pathExists then
+      return "release-build"
+    return "dev-build")
+lean_lib Proof where
+  roots := #[`Sub]
+'''
+        sub = self.lean("Sub", {"Sub.lean": PROOF, "release-profile": ""}, lakefile=lakefile)
+        self.expect(("passed", "ok"), sub)
+        planned = json.loads(self.run_.files["plan.own"].read_text())
+        self.assertIn([None, "dev-build/lib/lean"], planned["leanPath"])
+        self.assertIn("Lake compiles the package", self.run_.logs["compile"])
+        self.assertTrue((self.run_.files["compile.archive"] / "release-build/lib/lean/Sub.olean").is_file())
+
     # -- the allowed axioms (#45, part 2) ------------------------------------------------------
 
     def test_a_constructive_challenge_refuses_classical_choice(self):
