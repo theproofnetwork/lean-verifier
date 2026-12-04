@@ -1,0 +1,83 @@
+name: Update verifier dependencies
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency: update-verifier-toolchain
+
+jobs:
+  update:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: lean
+            title: Lean toolchain and exporter
+          - component: nanoda_bin
+            title: nanoda
+          - component: eink0rn
+            title: eink0rn
+    env:
+      COMPONENT: ${{ matrix.component }}
+      ALLOW_LEAN_RC: ${{ vars.LEAN_UPDATE_ALLOW_RC }}
+      APP_CONFIGURED: ${{ vars.TOOLCHAIN_UPDATE_APP_CLIENT_ID != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Find a compatible update
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=()
+          if [[ "$ALLOW_LEAN_RC" == true ]]; then
+            options+=(--allow-rc)
+          fi
+          python3 toolchain/scripts/update-toolchain-lock.py "$COMPONENT" "${options[@]}"
+          python3 toolchain/scripts/check-toolchain-lock.py
+          if ! git diff --quiet -- toolchain/toolchain.lock; then
+            git diff -- toolchain/toolchain.lock
+            open_prs="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "automation/toolchain-$COMPONENT" --state open --json number --jq length)"
+            if [[ "$open_prs" == 0 ]]; then
+              echo 'changed=true' >>"$GITHUB_OUTPUT"
+            else
+              echo 'An update PR is already open for this component.'
+            fi
+          fi
+      - name: Report a candidate when PR credentials are absent
+        if: steps.candidate.outputs.changed == 'true' && env.APP_CONFIGURED != 'true'
+        run: |
+          echo 'An update is available. Configure the GitHub App described in README.md to open pull requests.' >>"$GITHUB_STEP_SUMMARY"
+      - name: Get a repository-scoped GitHub App token
+        if: steps.candidate.outputs.changed == 'true' && env.APP_CONFIGURED == 'true'
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TOOLCHAIN_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TOOLCHAIN_UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open the update PR
+        if: steps.candidate.outputs.changed == 'true' && env.APP_CONFIGURED == 'true'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app.outputs.token }}
+          branch: automation/toolchain-${{ matrix.component }}
+          add-paths: toolchain/toolchain.lock
+          commit-message: Update ${{ matrix.title }}
+          title: Update ${{ matrix.title }}
+          body: |
+            Update the pinned ${{ matrix.title }} from upstream tags.
+
+            The verifier CI builds both images from this lock and runs the verifier and Mathlib tests.
+            Review the upstream changes and any export-format or kernel compatibility changes before merging.

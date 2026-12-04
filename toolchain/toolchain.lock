@@ -1,10 +1,14 @@
 {
   "$comment": "Build inputs for the Lean verifier images. Release archives are fetched over HTTPS and checked against SHA-256. Verifier tools are built from their full upstream Git commits, with the patches below from this checkout.",
   "lean": {
-    "$comment": "The pinned comparator targets this release candidate. GitHub provides the SHA-256 digest for the release asset.",
+    "$comment": "Lean release targeted by the pinned comparator. GitHub provides the SHA-256 digest for the release asset.",
     "version": "v4.34.0-rc2",
     "url": "https://github.com/leanprover/lean4/releases/download/v4.34.0-rc2/lean-4.34.0-rc2-linux.tar.zst",
     "sha256": "3d011041203acacf300d343a39673f7d233743397993797c941346ae9e5df1a8"
+  },
+  "mathlib_fixture": {
+    "$comment": "Mathlib source commit used by the CI smoke test for this Lean version.",
+    "commit": "85e3a25e006c35636f0e53b0e9296caca2685bc0"
   },
   "build_toolchains": {
     "$comment": "Pinned compiler archives for the Rust and Haskell kernels. Lean tools use the pinned Lean release above.",
@@ -21,7 +25,7 @@
   },
   "tools": [
     {
-      "$comment": "Tag v4.34.0-rc2, matching comparator's Lake manifest. Emits NDJSON export format 3.1.0. Install next to Lean so it can resolve libleanshared.so. When upgrading, check that it imports modules without loadExts or initializer execution.",
+      "$comment": "Commit from comparator's Lake manifest. Install next to Lean so it can resolve libleanshared.so. When upgrading, check that it imports modules without loadExts or initializer execution.",
       "name": "lean4export",
       "repo": "leanprover/lean4export",
       "commit": "cacf989bd75f608700820f6afc595f32e7a99a4d",
@@ -51,7 +55,7 @@
       "artifact": "target/release/nanoda_bin"
     },
     {
-      "$comment": "Tag v1.1.6. Uses upstream's direct GHC build with full RELRO and a non-executable stack. The RTS ignores overrides of its baked-in limits. The verifier runs it with --enforce-mutual-univ.",
+      "$comment": "Uses upstream's direct GHC build with full RELRO and a non-executable stack. The RTS ignores overrides of its baked-in limits. The verifier runs it with --enforce-mutual-univ.",
       "name": "eink0rn",
       "repo": "Timeroot/eink0rn",
       "commit": "ca5c1d24691011daba4c064f989f18d2d16cabd1",
