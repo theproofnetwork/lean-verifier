@@ -103,6 +103,15 @@ class Verifier(unittest.TestCase):
     def test_accepts_a_proof(self):
         self.expect(("passed", "ok"), self.sub(PROOF))
 
+    def test_compile_time_code_can_read_the_installed_lean_sources(self):
+        source = """import Lean
+run_cmd do
+  let path ← Lean.findLean (← Lean.getSrcSearchPath) `Init.Prelude
+  if (← IO.FS.readFile path).isEmpty then
+    throwError "Init.Prelude has no source"
+"""
+        self.expect(("passed", "ok"), self.sub(source + PROOF))
+
     def test_accepts_a_proof_with_a_dependency_below_its_repository(self):
         commit, bundle = self.package({"a/sub/lakefile.toml": TOML.format(n="Below", lib="Below", requires=""),
                                        "a/sub/Below.lean": "theorem below : 1 + 1 = 2 := rfl\n"})

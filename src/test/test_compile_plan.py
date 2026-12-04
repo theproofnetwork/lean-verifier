@@ -2,10 +2,12 @@
 """compile.py calls `lean` itself on what the plan step (untrusted) says (#22): the order, and what makes it
 leave the package to Lake instead."""
 import json
+import signal
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))  # px.py
@@ -143,6 +145,28 @@ class LeanPath(unittest.TestCase):
         for entries in ([["Dep", "../../../other/lib"], [None, LIB]], [[None, "../other/lib"]]):
             with self.assertRaises(compile.px.Bad):
                 self.path(entries, packages, root_lib=None)
+
+
+class Saving(unittest.TestCase):
+    def test_saving_during_search_path_discovery_preserves_compiled_artifacts(self):
+        px = compile.px
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile(mode="w+t") as stdout:
+            ws = Path(directory)
+            native_lib = ws / ".lake/build/lib/libProof.so"
+            native_lib.parent.mkdir(parents=True)
+            native_lib.write_text("compiled")
+            # Interrupt the step only after the subprocess has started.
+            lookup = "import os, signal, time; os.kill(os.getppid(), signal.SIGTERM); time.sleep(5)"
+            with patch.object(px.Saving, "asked", False), self.assertRaises(SystemExit) as stopped:
+                px.run_saving([sys.executable, "-c", lookup], ws, stdout=stdout)
+            self.assertEqual(stopped.exception.code, 75)
+            self.assertIsNone(px.Saving.child)
+            self.assertEqual(native_lib.read_text(), "compiled")
+            with patch.object(px.Saving, "asked", False):
+                self.assertEqual(px.run_saving([sys.executable, "-c", "print('path')"], ws, stdout=stdout), 0)
+            stdout.seek(0)
+            self.assertEqual(stdout.read(), "path\n")
 
 
 if __name__ == "__main__":

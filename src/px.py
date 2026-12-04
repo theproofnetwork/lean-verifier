@@ -262,18 +262,24 @@ def build(command, package, can_save=True):
     """Lake, in a package whose directory is an archive. When it is told to stop, it saves what is there instead."""
     if not can_save:
         return run(command, cwd=package)
+    return run_saving(command, package, writes_modules=True)
+
+
+def run_saving(command, package, *, stdout=None, writes_modules=False):
+    """Run a command in the archive and keep completed work if the quota runs low."""
     signal.signal(signal.SIGTERM, _save)
     code = None
     if not Saving.asked:
         print("+", " ".join(command)[:500], flush=True)
-        with subprocess.Popen(command, env=lake_env(), stderr=subprocess.STDOUT, start_new_session=True, cwd=package) as p:
+        stderr = subprocess.STDOUT if stdout is None else None
+        with subprocess.Popen(command, env=lake_env(), stdout=stdout, stderr=stderr, start_new_session=True, cwd=package) as p:
             Saving.child = p
             if Saving.asked:
                 _save()
             code = p.wait()
             Saving.child = None
     if Saving.asked:
-        if code != 0:
+        if writes_modules and code != 0:
             drop_unfinished(package)
         clean(package)
         print("told to save what is there", flush=True)

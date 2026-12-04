@@ -43,11 +43,9 @@ RUN echo '{"challenge_module": "Init", "solution_module": "Init", "theorem_names
     && test -s /init.export
 
 FROM toolchain AS build-toolchain
-# Source browsing and editor indexes are unnecessary for compiling or exporting proofs.
-# Keep the split oleans and IR for imports, and the native tools and libraries for
-# Lake packages with precompiled modules or native targets (including make_export.py).
-RUN rm -rf /opt/lean/src/lean \
-    && find /opt/lean/lib/lean -type f -name '*.ilean' -delete
+# Drop the editor indexes. Compile-time code can read the installed Lean sources.
+# Keep the split oleans and IR for imports and the native toolchain for Lake builds.
+RUN find /opt/lean/lib/lean -type f -name '*.ilean' -delete
 
 FROM system AS build
 # zstd and comparator are for `make_export.py`, which provers run on their own machines (proofexchange.org#33); no step uses them.

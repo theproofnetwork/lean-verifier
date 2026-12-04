@@ -17,6 +17,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, "/opt/px")
@@ -257,8 +258,11 @@ def main(side):
         code = px.build(["lake", "build", "--no-cache", overrides, f"+{module}"], ws)
         if not code:
             # A Lake configuration can depend on the directory in which it was loaded.
-            search = subprocess.check_output(["lake", overrides, "env", "/usr/bin/printenv", "LEAN_PATH"],
-                                             cwd=ws, env=px.lake_env(), text=True).rstrip("\n")
+            with tempfile.TemporaryFile(mode="w+t", dir=px.TMP) as path_output:
+                if px.run_saving(["lake", overrides, "env", "/usr/bin/printenv", "LEAN_PATH"], ws, stdout=path_output):
+                    px.fault("Lake could not resolve the search path")
+                path_output.seek(0)
+                search = path_output.read().rstrip("\n")
             saved_path = ws / px.LAKE_SEARCH_PATH
             saved_path.parent.mkdir(exist_ok=True)
             saved_path.write_text(search)
