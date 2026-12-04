@@ -52,11 +52,12 @@ with the manifest that `src/make_manifest.py` prints. To build the images from s
 
 - [`src/`](src/README.md): the verifier itself (the manifest, the steps, the Dockerfile and the tests). The technical
   reference is [`src/README.md`](src/README.md).
-- `toolchain/`: the pinned Lean toolchain and the checkers' builds.
+- [`toolchain/toolchain.lock`](toolchain/toolchain.lock) pins the compiler archives and source commits for the verifier tools.
 - `notes/`: measurements behind design decisions.
 - How verifiers work on the platform in general:
   [Writing a verifier](https://github.com/theproofnetwork/proofexchange.org/blob/main/verifiers/README.md).
 
 **Releasing:** a tag `lean-v2-*` (or running the workflow by hand on `main`) tests and then publishes
-`ghcr.io/theproofnetwork/lean-build` and `lean-check` by digest. It prints the manifest and the `versions` to register:
+`ghcr.io/theproofnetwork/lean-build` and `lean-check` by digest. Both images are built from the same toolchain lock
+used by the tests. The workflow prints the manifest and the `versions` to register:
 the repository URL, the commit, and the folder `src`.
