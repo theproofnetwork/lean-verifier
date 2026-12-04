@@ -8,25 +8,37 @@ FROM ${UBUNTU} AS system
 LABEL org.opencontainers.image.source=https://github.com/theproofnetwork/lean-verifier
 RUN apt-get update && apt-get install -y --no-install-recommends git python3 ca-certificates && rm -rf /var/lib/apt/lists/*
 
-FROM system AS toolchain
-RUN apt-get update && apt-get install -y --no-install-recommends curl jq zstd
-COPY toolchain/toolchain.lock /toolchain.lock
-COPY toolchain/scripts/provision-toolchain.sh /provision-toolchain.sh
-RUN printf '#!/bin/sh\nexec "$@"\n' >/usr/local/bin/sudo && chmod 0755 /usr/local/bin/sudo && bash /provision-toolchain.sh /toolchain.lock
+FROM system AS toolchain-inputs
+RUN apt-get update && apt-get install -y --no-install-recommends binutils curl file jq \
+    && rm -rf /var/lib/apt/lists/*
+COPY toolchain/ /toolchain/
+RUN python3 /toolchain/scripts/check-toolchain-lock.py /toolchain/toolchain.lock \
+    && jq -er .lean.version /toolchain/toolchain.lock >/lean-version
+
+FROM toolchain-inputs AS toolchain
+RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
+RUN /toolchain/scripts/provision-toolchain.sh /toolchain/toolchain.lock /opt/lean \
+    && /toolchain/scripts/build-tools.sh /toolchain/toolchain.lock /opt/bin lean \
+    && mv /opt/bin/lean4export /opt/lean/bin/lean4export \
+    && chmod -R a-w /opt/lean /opt/bin
+
+FROM toolchain-inputs AS kernels
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential libffi-dev libgmp-dev libtinfo6 xz-utils && rm -rf /var/lib/apt/lists/*
+RUN /toolchain/scripts/build-tools.sh /toolchain/toolchain.lock /opt/bin kernels \
+    && chmod -R a-w /opt/bin
 
 FROM toolchain AS tools
 ENV PATH=/opt/lean/bin:/usr/bin:/bin
-COPY src/patches /patches
-RUN git clone -q https://github.com/leanprover/comparator /comparator && cd /comparator \
-    && git checkout -q 2312244ac716564a61cc0bf4e107d9abf1757a61 && git apply /patches/*.patch && lake build comparator
 COPY src/build/Plan.lean src/build/lakefile.toml src/build/lake-manifest.json /plan/
 RUN cd /plan && lake build plan
 
 # Lean's own axioms and the kernel's built-in constants, with all they stand on, exported from Init
 # by this toolchain's lean4export: what a challenge's are compared with (#111). No package code runs here.
-FROM tools AS init
+FROM toolchain AS init
+ENV PATH=/opt/lean/bin:/usr/bin:/bin
 RUN echo '{"challenge_module": "Init", "solution_module": "Init", "theorem_names": [], "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]}' >/init.json \
-    && /comparator/.lake/build/bin/comparator --print-export-targets /init.json >/init.targets \
+    && /opt/bin/comparator --print-export-targets /init.json >/init.targets \
     && LEAN_PATH=/opt/lean/lib/lean xargs -a /init.targets lean4export Init -- >/init.export \
     && test -s /init.export
 
@@ -41,14 +53,16 @@ FROM system AS build
 # zstd and comparator are for `make_export.py`, which provers run on their own machines (proofexchange.org#33); no step uses them.
 RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
 COPY --from=build-toolchain /opt/lean /opt/lean
-COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
+COPY --from=toolchain /opt/bin/comparator /opt/px/comparator
 COPY --from=tools /plan/.lake/build/bin/plan /opt/px/plan
+COPY --from=toolchain-inputs /lean-version /opt/px/lean-version
 COPY src/px.py src/build/*.py /opt/px/
 
 FROM system AS check
 # For `unpack`: uploaded exports are zstd files (proofexchange.org#33).
-RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
-COPY --from=tools /comparator/.lake/build/bin/comparator /opt/px/comparator
+RUN apt-get update && apt-get install -y --no-install-recommends libgmp10 zstd && rm -rf /var/lib/apt/lists/*
+COPY --from=toolchain /opt/bin/comparator /opt/px/comparator
 COPY --from=init /init.export /opt/px/init.export
-COPY --from=toolchain /opt/bin/nanoda_bin /opt/bin/eink0rn /opt/px/
+COPY --from=kernels /opt/bin/nanoda_bin /opt/bin/eink0rn /opt/px/
+COPY --from=toolchain-inputs /lean-version /opt/px/lean-version
 COPY src/px.py src/check/*.py /opt/px/

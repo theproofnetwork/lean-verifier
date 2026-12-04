@@ -14,7 +14,11 @@ URL = re.compile(r"^https://[a-z0-9.-]+(:443)?/[A-Za-z0-9._~%/-]+$")
 # As in the contract: below an archive.
 SUBDIR = re.compile(r"^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*$")
 PACKAGE = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9_][A-Za-z0-9_.«»-]*$")
-TOOLCHAIN = "v4.34.0-rc2"
+_MODULE_DIR = Path(__file__).resolve().parent
+if _MODULE_DIR == Path("/opt/px"):
+    TOOLCHAIN = (_MODULE_DIR / "lean-version").read_text().strip()
+else:
+    TOOLCHAIN = json.loads((_MODULE_DIR.parent / "toolchain/toolchain.lock").read_text())["lean"]["version"]
 LEAN4 = "leanprover/lean4:"
 AXIOMS = ["propext", "Quot.sound", "Classical.choice"]
 

@@ -28,7 +28,7 @@ GIT = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1
 TOML = 'name = "{n}"\n{requires}\n[[lean_lib]]\nname = "{lib}"\n'
 CHALLENGE = "theorem target : 1 + 1 = 2 := by sorry\n"
 PROOF = "theorem target : 1 + 1 = 2 := by rfl\n"
-TOOLCHAIN = "v4.34.0-rc2"
+TOOLCHAIN = json.loads((HERE.parents[1] / "toolchain/toolchain.lock").read_text())["lean"]["version"]
 
 
 class Verifier(unittest.TestCase):

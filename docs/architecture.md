@@ -52,8 +52,8 @@ allowed axioms really are Lean's own.
 the commit of this repository and the container images by their sha256 digest. The verifier's page shows both.
 Images are built from that commit by the public [workflow](../.github/workflows/lean-verifier.yml) and published on
 `ghcr.io`, and the platform keeps its own copy, so a listed verifier can't be swapped out later. The toolchain is pinned
-by version and hash in [`toolchain/toolchain.lock`](../toolchain/toolchain.lock): Lean `v4.34.0-rc2`, comparator, nanoda,
-eink0rn and lean4export, each at a fixed commit.
+in [`toolchain/toolchain.lock`](../toolchain/toolchain.lock). The image build verifies the SHA-256 hashes of the Lean,
+Rust and GHC archives, then builds comparator, nanoda, eink0rn and lean4export from their fixed upstream commits.
 
 **The submitter's code can't decide.** The design assumes the submission is hostile, and an uploaded export is no
 different. Its code runs only in the
