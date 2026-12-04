@@ -136,6 +136,14 @@ class LeanPath(unittest.TestCase):
         self.assertEqual(self.path([["Dep", "custom/lib"], [None, "build space/lib"]], packages, root_lib=None),
                          "/in/deps-0.archive/nested/custom/lib:/out/archive/build space/lib")
 
+    def test_export_accepts_a_sibling_library_directory_inside_the_dependency_archive(self):
+        packages = [{"name": "Dep", "subDir": "a/nested", "item": 0}]
+        path = self.path([["Dep", "../shared build/lib/lean"], [None, LIB]], packages, root_lib=None)
+        self.assertEqual(path, f"/in/deps-0.archive/a/nested/../shared build/lib/lean:/out/archive/{LIB}")
+        for entries in ([["Dep", "../../../other/lib"], [None, LIB]], [[None, "../other/lib"]]):
+            with self.assertRaises(compile.px.Bad):
+                self.path(entries, packages, root_lib=None)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -193,10 +193,9 @@ def deps():
 def lean_path(own, ws, *, root_lib=None):
     """Lake's workspace search order with library directories rebased onto the mounted archives."""
     def relative(path):
-        if not isinstance(path, str) or any(c in path for c in (os.pathsep, "\0")) or os.path.isabs(path) \
-                or os.path.normpath(path).split(os.sep, 1)[0] == "..":
-            raise Bad("a search directory is outside its package or cannot be used in LEAN_PATH")
-        return path
+        if not isinstance(path, str) or any(c in path for c in (os.pathsep, "\0")) or os.path.isabs(path):
+            raise Bad("a search directory must be relative and usable in LEAN_PATH")
+        return Path(path)
 
     entries = own.get("leanPath") if isinstance(own, dict) else None
     if not isinstance(entries, list):
@@ -208,19 +207,23 @@ def lean_path(own, ws, *, root_lib=None):
         if not isinstance(entry, list) or len(entry) != 2:
             raise Bad("not a search path entry")
         name, lib = entry
-        lib = relative(lib)
         if name is None:
             if root_lib is not None and lib != root_lib:
                 raise Bad("the package's modules go elsewhere")
             roots += 1
-            found.append(ws / lib)
+            archive, sub = ws, Path()
         elif isinstance(name, str) and name in packages:
             item, sub = packages[name]
             if type(item) is not int or item < 0:
                 raise Bad("invalid dependency archive index")
-            found.append(IN / f"deps-{item}.archive" / relative(sub) / lib)
+            archive, sub = IN / f"deps-{item}.archive", relative(sub)
         else:
             raise Bad(f"no archive for {str(name)[:200]!r}")
+        # A nested package can place its build directory beside the package, within the archive.
+        directory = sub / relative(lib)
+        if os.path.normpath(directory).split(os.sep, 1)[0] == "..":
+            raise Bad("a search directory is outside its archive")
+        found.append(archive / directory)
     if roots != 1:
         raise Bad("expected one search directory for the root package")
     return os.pathsep.join(map(str, found))

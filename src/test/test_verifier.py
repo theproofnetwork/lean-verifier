@@ -111,6 +111,17 @@ class Verifier(unittest.TestCase):
         need = {"name": "Below", "url": url, "commit": commit, "subDir": "a/sub", "toml": 'subDir = "a/sub"\n'}
         self.expect(("passed", "ok"), self.sub("import Below\ntheorem target : 1 + 1 = 2 := below\n", requires=[need]))
 
+    def test_exports_a_proof_with_a_dependency_built_beside_its_package(self):
+        config = TOML.format(n="Below", lib="Below", requires='buildDir = "../shared build"\n')
+        commit, bundle = self.package({"a/sub/lakefile.toml": config,
+                                       "a/sub/Below.lean": "theorem below : 1 + 1 = 2 := rfl\n"})
+        url = "https://github.com/x/below"
+        self.sources[(url, commit)] = bundle
+        need = {"name": "Below", "url": url, "commit": commit, "subDir": "a/sub", "toml": 'subDir = "a/sub"\n'}
+        self.lake_compiles()
+        self.expect(("passed", "ok"), self.sub("import Below\ntheorem target : 1 + 1 = 2 := below\n", requires=[need]))
+        self.assertIn("Lake compiles the package: forced", self.run_.logs["compile"])
+
     def test_accepts_a_proof_with_a_dependency_that_has_a_submodule(self):
         # The platform copies it without the submodule's content (proofexchange.org#176): an empty folder, as Lake
         # leaves it, since it never fetches a dependency's submodules.
