@@ -26,9 +26,12 @@ def out(name, mb, **kind):
 def compiled(side):
     """Dependencies, build and export, of the challenge or the submission."""
     fails = {"rejectOnFailure": "build_failed"} if side == "submission" else {}
+    outputs = [out("wanted", 0.2, json=True), out("config", 0.1), out("targets", 0.1)]
+    if side == "challenge":
+        outputs.append(out("preview", 0.15, json=True))
     return [
         step("ask", ["/opt/px/ask.py", side], [f"job.{side}"],
-             [out("wanted", 0.2, json=True), out("config", 0.1), out("targets", 0.1)], image=CHECK_IMAGE, check=True),
+             outputs, image=CHECK_IMAGE, check=True),
         step("plan", ["/opt/px/plan.py", side], [f"job.{side}", "src.lock", "src.bundle"],
              [out("items", 1, json=True), out("packages", 1, json=True), out("own", 1, json=True)], untrusted=True),
         # Before anything is compiled: a package fixed to another Lean stops the run here (#45).
@@ -59,12 +62,45 @@ print(json.dumps({
     "name": "lean",
     "parameters": {
         "challenge": {"source": "required", "fields": {
-            "module": {"type": "string", "label": "Module", "format": "lean_module"},
-            "theorem": {"type": "string", "label": "Theorem", "format": "lean_name"},
+            "module": {"type": "string", "label": "Module", "format": "lean_module", "example": "Challenges.Collatz"},
+            "theorem": {"type": "string", "label": "Theorem", "format": "lean_name", "example": "Challenges.Collatz.goal"},
             "constructive": {"type": "boolean", "label": "Constructive", "optional": True,
                              "description": "A proof may not use Classical.choice, nor may the statement's definitions (so no real numbers or Mathlib's classical instances). Otherwise propext, Quot.sound and Classical.choice are allowed."},
         }},
-        "submission": {"fields": {"module": {"type": "string", "label": "Module", "format": "lean_module"}}},
+    },
+    "submissionMethods": {
+        "repository": {
+            "source": "repository", "entrypoint": "verify",
+            "fields": {"module": {"type": "string", "label": "Proof module", "format": "lean_module",
+                                  "example": "Proofs.Main"}},
+        },
+        "export": {"source": "upload", "entrypoint": "verify_export"},
+    },
+    "presentation": {
+        "challenge": {
+            "titleFrom": "theorem",
+            "titleStyle": "identifier",
+            "moduleFromLink": {"field": "module", "extension": ".lean"},
+            "statement": {"label": "Lean statement", "language": "lean4",
+                          "source": {"kind": "checkOutput", "ref": "ask.preview"}},
+            "rules": {
+                "text": "The verifier compares the exact challenge declaration and its definitions. Its allowed axioms depend on whether the challenge is constructive.",
+                "docsPath": "docs/tricks-and-exploits.md",
+            },
+        },
+        "submissionMethods": {
+            "repository": {
+                "label": "Build from a Lean repository",
+                "instructions": "Prove the challenge declaration under its full name. Use a module distinct from the challenge’s module and its descendants.",
+                "docsPath": "docs/challenges-and-submissions.md",
+            },
+            "export": {
+                "label": "Upload a Lean export",
+                "instructions": "Use make_export.py in the build image for this verifier release to create the zstd-compressed lean4export file.",
+                "docsPath": "docs/challenges-and-submissions.md",
+                "upload": {"extensions": [".zst"], "mediaTypes": ["application/zstd"]},
+            },
+        },
     },
     "groups": {"ask": group(SMALL), "plan": group(SMALL), "toolchain": group(SMALL), "deps": group(BUILD), "build": group(BUILD),
                # Decompressing an upload: zstd's window (1 GiB at most) beside the stream it checks.
@@ -79,7 +115,7 @@ print(json.dumps({
             check("lean", ["build.export"], "of_challenge"),
             check("nanoda", ["ask.config", "build.export"], "of_challenge"),
             check("eink0rn", ["build.export"], "of_challenge"),
-        ], ["build.export"], results={"challenge_export": "build.export"}),
+        ], ["build.export", "ask.preview"], results={"challenge_export": "build.export"}),
         "verify": entry(["submission", "challenge_export"], [
             *compiled("submission"),
             check("comparator", ["ask.config", "job.challenge_export", "build.export"]),

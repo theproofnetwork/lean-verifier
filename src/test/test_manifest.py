@@ -10,6 +10,10 @@ import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "check"))
+from statement import MAX_TEXT, preview
+
+
 HERE = Path(__file__).resolve().parent
 PLATFORM = Path(os.environ.get("PROOFEXCHANGE", HERE.parents[2] / "proofexchange.org"))
 
@@ -36,6 +40,29 @@ class Manifest(unittest.TestCase):
                 for resource, most in capacity.items():
                     self.assertLessEqual(group[which][resource], most, f"{name}.{which}.{resource}")
 
+
+    def test_preview_and_submission_methods_are_published(self):
+        manifest_ = manifest()
+        methods = manifest_["submissionMethods"]
+        self.assertEqual(methods["repository"]["entrypoint"], "verify")
+        self.assertEqual(methods["export"]["entrypoint"], "verify_export")
+        challenge = manifest_["entrypoints"]["check_challenge"]
+        self.assertIn("ask.preview", challenge["evidence"])
+        self.assertNotIn("ask.preview", challenge["results"].values())
+        self.assertEqual(manifest_["presentation"]["challenge"]["statement"]["source"]["ref"], "ask.preview")
+
+    def test_preview_follows_the_declaration_and_its_comment(self):
+        source = "import Mathlib\n\nnamespace Math\n\n/-- The goal. -/\n@[simp]\ntheorem goal : True := by\n  trivial\n\nend Math\n"
+        rendered = preview(source, "Math.goal", "Challenge/Main.lean")
+        self.assertEqual(rendered["text"], "/-- The goal. -/\n@[simp]\ntheorem goal : True := by\n  trivial")
+        self.assertEqual(rendered["location"], {"path": "Challenge/Main.lean", "startLine": 5, "endLine": 8})
+
+    def test_preview_ignores_comments_and_bounds_ambiguous_source(self):
+        source = "/-\ntheorem goal : False := by sorry\n-/\n" + "theorem goal : True := by trivial\n"
+        self.assertEqual(preview(source, "Math.goal", "C.lean")["location"]["startLine"], 4)
+        other = "theorem goal : True := by trivial\n" * 1000
+        self.assertEqual(len(preview(other, "Math.goal", "C.lean")["text"]), MAX_TEXT)
+        self.assertEqual(preview(None, "Math.goal", "C.lean"), {})
 
     def test_I33_verify_export_runs_the_same_checks_as_verify(self):
         # Was platform/tests/unit/export-upload.test.ts there (proofexchange.org#33): an uploaded export goes through
