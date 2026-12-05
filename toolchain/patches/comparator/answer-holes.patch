@@ -1,8 +1,8 @@
 diff --git a/Main.lean b/Main.lean
-index 0df4fe3..df68b40 100644
+index 0df4fe3..e3e7ed7 100644
 --- a/Main.lean
 +++ b/Main.lean
-@@ -288,6 +288,188 @@ def stringStream (s : String) : BaseIO IO.FS.Stream := do
+@@ -288,6 +288,201 @@ def stringStream (s : String) : BaseIO IO.FS.Stream := do
    }
    return IO.FS.Stream.ofBuffer ref
 
@@ -24,9 +24,21 @@ index 0df4fe3..df68b40 100644
 +          pending := pending ++ defn.value.getUsedConstants
 +  return seen
 +
++def numeral (value : Lean.Expr) : Option (Lean.Name × Lean.Name × Nat) := do
++  guard (value.isAppOfArity ``OfNat.ofNat 3)
++  let #[type, lit, inst] := value.getAppArgs | none
++  let .lit (.natVal n) := lit | none
++  let instName ←
++    if type.isConstOf ``Nat then some ``instOfNatNat
++    else if type.isConstOf ``Int then some ``instOfNat
++    else none
++  guard (inst.isAppOfArity instName 1 && inst.appArg! == lit)
++  return (type.constName!, instName, n)
++
++mutual
 +/-- Data fields have inductive types that can be inspected without evaluating a
 +    type alias or a function. String literals are a primitive of the export. -/
-+def isAnswerType (env : Export.ExportedEnv) (type : Lean.Expr) : Bool := Id.run do
++partial def isAnswerType (env : Export.ExportedEnv) (type : Lean.Expr) : Bool := Id.run do
 +  if type == .sort .zero then
 +    return true
 +  let mut pending := #[type]
@@ -45,9 +57,13 @@ index 0df4fe3..df68b40 100644
 +      return false
 +    let mut result := info.type.instantiateLevelParams info.levelParams levels
 +    for param in params do
-+      let .forallE _ _ body _ := result | return false
++      let .forallE _ domain body _ := result | return false
 +      result := body.instantiate1 param
-+      pending := pending.push param
++      if domain.isSort then
++        pending := pending.push param
++      else
++        pending := pending.push domain
++        unless (literal env param).isSome do return false
 +    let .sort level := result | return false
 +    if !level.isNeverZero then
 +      return false
@@ -63,35 +79,9 @@ index 0df4fe3..df68b40 100644
 +        fields := body
 +  return true
 +
-+def checkChallengeHoles (env : Export.ExportedEnv) (theoremName : Lean.Name)
-+    (holes : Array Lean.Name) : Except String Unit := do
-+  let some (.thmInfo theoremInfo) := env.constMap[theoremName]?
-+    | throw "The challenge theorem is missing."
-+  let used := statementDependencies env theoremInfo.type (Std.HashSet.ofArray holes)
-+  for name in holes do
-+    let some (.defnInfo hole) := env.constMap[name]?
-+      | throw s!"Answer hole '{name}' must be a definition."
-+    unless hole.value.isNonSyntheticSorry do
-+      throw s!"Answer hole '{name}' must be defined with sorry."
-+    unless isAnswerType env hole.type do
-+      throw s!"Answer hole '{name}' must have a plain data type or type Prop."
-+    unless used.contains name do
-+      throw s!"Answer hole '{name}' is not used by the theorem statement."
-+
-+def numeral (value : Lean.Expr) : Option (Lean.Name × Lean.Name × Nat) := do
-+  guard (value.isAppOfArity ``OfNat.ofNat 3)
-+  let #[type, lit, inst] := value.getAppArgs | none
-+  let .lit (.natVal n) := lit | none
-+  let instName ←
-+    if type.isConstOf ``Nat then some ``instOfNatNat
-+    else if type.isConstOf ``Int then some ``instOfNat
-+    else none
-+  guard (inst.isAppOfArity instName 1 && inst.appArg! == lit)
-+  return (type.constName!, instName, n)
-+
 +/-- Validate the original expression and collect the core numeral declarations
 +    whose definitions must match Init. The worklist shares repeated expressions. -/
-+def literal (env : Export.ExportedEnv) (value : Lean.Expr) :
++partial def literal (env : Export.ExportedEnv) (value : Lean.Expr) :
 +    Option (Std.HashSet Lean.Name) := Id.run do
 +  let mut trusted : Std.HashSet Lean.Name := {}
 +  let mut seen : Std.HashSet Lean.Expr := {}
@@ -117,18 +107,41 @@ index 0df4fe3..df68b40 100644
 +      trusted := ((trusted.insert ``Neg.neg).insert ``Int.instNegInt).insert ``OfNat.ofNat
 +      trusted := trusted.insert numeralInst
 +      continue
-+    let .const name _ := term.getAppFn | return none
++    let .const name levels := term.getAppFn | return none
 +    let some (.ctorInfo ctor) := env.constMap[name]? | return none
 +    if ctor.induct == ``String then
 +      return none
 +    let args := term.getAppArgs
 +    unless args.size == ctor.numParams + ctor.numFields do
 +      return none
++    let mut telescope := ctor.type.instantiateLevelParams ctor.levelParams levels
 +    for arg in args[0:ctor.numParams] do
-+      unless isAnswerType env arg && arg != .sort .zero do
-+        return none
++      let .forallE _ domain body _ := telescope | return none
++      if domain.isSort then
++        unless isAnswerType env arg && arg != .sort .zero do return none
++      else
++        unless isAnswerType env domain && domain != .sort .zero do return none
++        pending := pending.push arg
++      telescope := body.instantiate1 arg
 +    pending := pending ++ args[ctor.numParams:].toArray
 +  return some trusted
++
++end
++
++def checkChallengeHoles (env : Export.ExportedEnv) (theoremName : Lean.Name)
++    (holes : Array Lean.Name) : Except String Unit := do
++  let some (.thmInfo theoremInfo) := env.constMap[theoremName]?
++    | throw "The challenge theorem is missing."
++  let used := statementDependencies env theoremInfo.type (Std.HashSet.ofArray holes)
++  for name in holes do
++    let some (.defnInfo hole) := env.constMap[name]?
++      | throw s!"Answer hole '{name}' must be a definition."
++    unless hole.value.isNonSyntheticSorry do
++      throw s!"Answer hole '{name}' must be defined with sorry."
++    unless isAnswerType env hole.type do
++      throw s!"Answer hole '{name}' must have a plain data type or type Prop."
++    unless used.contains name do
++      throw s!"Answer hole '{name}' is not used by the theorem statement."
 +
 +def answerPrimitives : Array Lean.Name :=
 +  #[``True, ``False, ``String, ``OfNat.ofNat, ``instOfNatNat, ``instOfNat, ``Neg.neg, ``Int.instNegInt]
@@ -191,7 +204,7 @@ index 0df4fe3..df68b40 100644
  /-- What the comparison says, without running any kernel. -/
  def compareOnly (challengeExport : String) (solutionExport : String) : M Export.ExportedEnv := do
    let challenge ← Export.parseStream (← stringStream challengeExport)
-@@ -430,6 +612,19 @@ def main (args : List String) : IO Unit := do
+@@ -430,6 +625,19 @@ def main (args : List String) : IO Unit := do
          enable_nanoda? := none, external_kernels? := none }
      if let some error ← Comparator.M.run (Comparator.runBuiltinKernel solution) cfg (needsToolchain := false) then
        throw <| IO.userError error

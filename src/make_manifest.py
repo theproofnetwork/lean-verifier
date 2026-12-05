@@ -48,8 +48,8 @@ def compiled(side):
     ]
 
 
-def check(name, inputs, *more):
-    return step(name, ["/opt/px/check.py", name, *more], inputs, image=CHECK_IMAGE, check=True)
+def check(name, inputs, *more, group=None):
+    return step(name, ["/opt/px/check.py", name, *more], inputs, image=CHECK_IMAGE, check=True, group=group or name)
 
 
 def entry(inputs, steps, evidence, **more):
@@ -107,7 +107,7 @@ print(json.dumps({
     "groups": {"ask": group(SMALL), "plan": group(SMALL), "toolchain": group(SMALL), "deps": group(BUILD), "build": group(BUILD),
                # Decompressing an upload: zstd's window (1 GiB at most) beside the stream it checks.
                "unpack": group({"cpus": 1, "memoryMb": 2048, "diskMb": 4000}),
-               **{g: group(CHECK) for g in ("challenge", "comparator", "answers", "lean", "nanoda", "eink0rn")}},
+               **{g: group(CHECK) for g in ("challenge", "comparator", "lean", "nanoda", "eink0rn")}},
     "entrypoints": {
         # Once for each challenge. What it exports is what submissions are compared with, for good.
         "check_challenge": entry(["challenge"], [
@@ -121,7 +121,7 @@ print(json.dumps({
         "verify": entry(["submission", "challenge_export"], [
             *compiled("submission"),
             check("comparator", ["ask.config", "job.challenge_export", "build.export"]),
-            check("answers", ["ask.config", "build.export"]),
+            check("answers", ["ask.config", "build.export"], group="comparator"),
             check("lean", ["build.export"]),
             check("nanoda", ["ask.config", "build.export"]),
             check("eink0rn", ["build.export"]),
@@ -133,7 +133,7 @@ print(json.dumps({
             step("unpack", ["/opt/px/unpack.py"], ["job.export"],
                  [out("export", 2000), out("config", 0.1)], image=CHECK_IMAGE, check=True),
             check("comparator", ["unpack.config", "job.challenge_export", "unpack.export"]),
-            check("answers", ["unpack.config", "unpack.export"]),
+            check("answers", ["unpack.config", "unpack.export"], group="comparator"),
             check("lean", ["unpack.export"]),
             check("nanoda", ["unpack.config", "unpack.export"]),
             check("eink0rn", ["unpack.export"]),
