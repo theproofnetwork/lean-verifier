@@ -49,6 +49,7 @@ pushes, force-pushes or deleting the repository change nothing.
 |---|---|
 | `module` | The module that states the theorem, e.g. `Challenge` |
 | `theorem` | The theorem's full name, e.g. `Challenge.goldbach` |
+| `holes` | Optional comma-separated full names of definitions that a submission must fill |
 | `constructive` | Optional. If true, `Classical.choice` is not allowed, neither in the proof nor in anything the statement stands on |
 
 **What it must satisfy.** Before the first market on it, the challenge goes through the verifier once
@@ -105,6 +106,30 @@ theorem target : ∀ n : ℕ, 2 < n → Even n → IsSumOfTwoPrimes n := by
 
 end Challenge
 ```
+
+## Questions with an explicit answer
+
+Leave a definition for each answer and list its full name in `holes`. The theorem's statement must use every
+listed definition. For example, set `holes` to `answer` for this challenge.
+
+```lean
+def answer : Nat := sorry
+
+theorem target : 20 ≤ answer * answer ∧ ∀ n : Nat, 20 ≤ n * n → answer ≤ n := sorry
+```
+
+In the submission, give `answer` the value `5` and prove the same theorem. The verifier checks the original
+expression, so an arithmetic expression, a helper definition, or a program that searches for the answer cannot
+fill the hole even if it computes `5`.
+
+Use plain inductive data such as `Bool`, `List (Nat × Int)`, or a custom inductive type whose fields are also
+data. The checker accepts constructor applications, natural and integer numerals, and string literals. Answer
+types must be written directly and have no indices, proof fields, or function fields. A hole declared directly
+as `Prop` accepts exactly `True` or `False`. Use a data representation for other answers, such as a pair of
+integers for a rational or a custom expression type for a symbolic value.
+
+A passing submission supplies all the answers and proves the theorem. Its verdict includes a plain-text
+preview of the answers. The verifier uses the same verification limits for questions as for theorem proofs.
 
 ## A submission
 
@@ -177,7 +202,7 @@ problem's page:
 
 ```sh
 docker run --rm -v "$PWD:/work" -w /work ghcr.io/theproofnetwork/lean-build@sha256:… \
-    python3 /opt/px/make_export.py --module Proof --challenge-module Challenge --theorem Challenge.target [--constructive] [--level 1-19]
+    python3 /opt/px/make_export.py --module Proof --challenge-module Challenge --theorem Challenge.target [--holes Challenge.answer] [--constructive] [--level 1-19]
 ```
 
 It compiles your module, exports the theorem with everything it stands on, and writes `export.ndjson.zst`, printing
@@ -201,6 +226,7 @@ counts against a submission.
 | rejected | `invalid_package` | The package breaks a rule above (no manifest, compiled files, an unpinned dependency, a bad module name, ...) |
 | rejected | `build_failed` | The submission's own module doesn't compile |
 | rejected | `statement_mismatch` | The theorem is missing, is not a theorem, or states something else, or a definition it uses differs from the challenge's |
+| rejected | `invalid_answer` | An answer is not explicit data of the allowed form |
 | rejected | `disallowed_axiom` | The proof depends on `sorry`, an axiom of its own, `native_decide` or `Classical.choice` in a constructive challenge |
 | rejected | `kernel_rejected` | The Lean kernel or eink0rn found the proof wrong |
 | couldn't finish | `toolchain_mismatch` | A package is fixed to another Lean version. It wasn't judged |

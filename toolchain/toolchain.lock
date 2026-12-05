@@ -34,13 +34,14 @@
       "artifact": ".lake/build/bin/lean4export"
     },
     {
-      "$comment": "The patches add commands for printing export targets, comparing supplied exports and replaying an export through Lean's kernel. Each kernel runs in its own platform step.",
+      "$comment": "The patches add commands for printing export targets, comparing supplied exports, checking answer holes and replaying an export through Lean's kernel. Each kernel runs in its own platform step.",
       "name": "comparator",
       "repo": "leanprover/comparator",
       "commit": "2312244ac716564a61cc0bf4e107d9abf1757a61",
       "patches": [
         "patches/comparator/supply-exports.patch",
-        "patches/comparator/separate-kernels.patch"
+        "patches/comparator/separate-kernels.patch",
+        "patches/comparator/answer-holes.patch"
       ],
       "build": "lake",
       "target": "comparator",

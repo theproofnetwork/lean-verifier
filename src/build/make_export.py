@@ -4,7 +4,7 @@ repository (proofexchange.org#33). It runs in the verifier's build image, so the
 the verifier pins; an export made by others is refused. Your package's code runs here, on your machine only.
 
     docker run --rm -v "$PWD:/work" -w /work <build image> python3 /opt/px/make_export.py \\
-        --module MyProof --challenge-module Challenge --theorem target [--constructive]
+        --module MyProof --challenge-module Challenge --theorem target [--constructive] [--holes answer]
 
 It writes `export.ndjson.zst` and prints its sha256 and size, which is what `POST /api/v1/exports` takes. The
 challenge's module, theorem and whether it is constructive are on the problem's page (Contract)."""
@@ -27,9 +27,12 @@ def sh(*command, **kw):
     return subprocess.run(command, env=LEAN, **kw)
 
 
-def targets(challenge_module, module, theorem, constructive):
-    config = {"challenge_module": challenge_module, "solution_module": module, "theorem_names": [theorem],
-              "permitted_axioms": px.allowed(constructive)}
+def targets(challenge_module, module, theorem, constructive, holes):
+    try:
+        config = px.comparison_config({"module": challenge_module, "theorem": theorem,
+                                       "constructive": constructive, "holes": holes}, module, "/in/build.export")
+    except px.Bad as e:
+        sys.exit(str(e))
     path = Path("/tmp/make-export.json")
     path.write_text(json.dumps(config))
     out = sh("/opt/px/comparator", "--print-export-targets", str(path), check=True, stdout=subprocess.PIPE, text=True)
@@ -42,6 +45,7 @@ def main():
     parser.add_argument("--challenge-module", required=True, help="the challenge's module")
     parser.add_argument("--theorem", required=True, help="the challenge's theorem")
     parser.add_argument("--constructive", action="store_true", help="the challenge is constructive")
+    parser.add_argument("--holes", help="the challenge's comma-separated answer hole names")
     parser.add_argument("--out", default="export.ndjson.zst")
     # Higher is smaller but slower. Up to 19: the levels beyond need --ultra, whose windows can be larger than the
     # verifier decompresses with.
@@ -54,7 +58,7 @@ def main():
     if toolchain.exists() and px.lean_version(toolchain.read_text()) != px.TOOLCHAIN:
         sys.exit(f"lean-toolchain names {toolchain.read_text().strip()}, but the verifier pins {px.TOOLCHAIN}")
 
-    wanted = targets(args.challenge_module, args.module, args.theorem, args.constructive or None)
+    wanted = targets(args.challenge_module, args.module, args.theorem, args.constructive, args.holes)
     if sh("lake", "build", args.module).returncode:
         sys.exit("the module doesn't build")
     path = sh("lake", "env", "/usr/bin/printenv", "LEAN_PATH", check=True, stdout=subprocess.PIPE, text=True)

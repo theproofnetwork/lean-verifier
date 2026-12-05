@@ -11,6 +11,7 @@ IN, OUT, TMP = Path("/in"), Path("/out"), Path("/tmp")
 LAKE_SEARCH_PATH = Path(".lake/px-lean-path")
 COMMIT = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 MODULE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+DECLARATION = re.compile(r"[A-Za-z_][A-Za-z0-9_'!?]*(\.[A-Za-z_][A-Za-z0-9_'!?]*)*")
 URL = re.compile(r"^https://[a-z0-9.-]+(:443)?/[A-Za-z0-9._~%/-]+$")
 # As in the contract: below an archive.
 SUBDIR = re.compile(r"^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*$")
@@ -48,6 +49,32 @@ def allowed(constructive):
     if constructive is True:
         return [a for a in AXIOMS if a != "Classical.choice"]
     raise Bad("the parameter constructive is true or false")
+
+
+def answer_holes(value, theorem):
+    if value is None:
+        return []
+    if not isinstance(value, str) or not value or len(value) > 2000:
+        raise Bad("answer holes must be a comma-separated list of declaration names")
+    names = [name.strip() for name in value.split(",")]
+    if any(len(name) > 200 or not DECLARATION.fullmatch(name) for name in names):
+        raise Bad("each answer hole must be a dotted Lean declaration name")
+    if theorem in names or len(set(names)) != len(names):
+        raise Bad("answer holes must be distinct from each other and the theorem")
+    return names
+
+
+def comparison_config(params, solution_module, solution_export):
+    theorem = params["theorem"]
+    return {
+        "challenge_module": params["module"],
+        "solution_module": solution_module,
+        "theorem_names": [theorem],
+        "definition_names": answer_holes(params.get("holes"), theorem),
+        "permitted_axioms": allowed(params.get("constructive")),
+        "challenge_export": "/in/job.challenge_export",
+        "solution_export": solution_export,
+    }
 
 
 def job():

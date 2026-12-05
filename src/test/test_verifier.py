@@ -75,14 +75,18 @@ class Verifier(unittest.TestCase):
         self.sources[(url, commit)] = bundle
         return {"name": name, "url": url, "commit": commit, **more}
 
-    def judge(self, submission, challenge=None, theorem="target", module="Sub", c_module="Chal", constructive=None):
+    def judge(self, submission, challenge=None, theorem="target", module="Sub", c_module="Chal", constructive=None,
+              holes=None):
         challenge = challenge or self.lean("Chal", {"Chal.lean": CHALLENGE})
         params = {"challenge": {"commit": challenge[0], "params": {"module": c_module, "theorem": theorem,
                                                                    **({"constructive": constructive} if constructive is not None else {})}}}
+        if holes is not None:
+            params["challenge"]["params"]["holes"] = holes
         done = self.go("check_challenge", {"challenge": challenge[1]}, params)
         if done != ("passed", "ok"):
             return done
         self.checked = self.run_
+        self.challenge_params = params["challenge"]
         params["submission"] = {"commit": submission[0], "params": {"module": module}}
         return self.go("verify", {"submission": submission[1], "challenge_export": self.run_.files["build.export"]}, params)
 
@@ -102,6 +106,77 @@ class Verifier(unittest.TestCase):
 
     def test_accepts_a_proof(self):
         self.expect(("passed", "ok"), self.sub(PROOF))
+
+    def test_I34_accepts_a_small_ramsey_number(self):
+        question = """import Lean
+def answer : Nat := VALUE
+def HasMonoEdge (n : Nat) : Prop :=
+  ∀ c : Fin n → Fin n → Bool, ∃ i j : Fin n, i < j ∧ (c i j = true ∨ c i j = false)
+theorem target : HasMonoEdge answer ∧ ∀ n, HasMonoEdge n → answer ≤ n := PROOF
+"""
+        proof = """by
+  constructor
+  · change HasMonoEdge 2
+    intro c
+    refine ⟨0, 1, by decide, ?_⟩
+    cases c 0 1 <;> simp
+  · intro n h
+    obtain ⟨i, j, hij, _⟩ := h (fun _ _ => false)
+    have hj := j.isLt
+    change i.val < j.val at hij
+    change 2 ≤ n
+    omega"""
+        challenge = self.lean("Chal", {"Chal.lean": question.replace("VALUE", "sorry").replace("PROOF", "sorry")})
+        submission = question.replace("VALUE", "2").replace("PROOF", proof)
+        upload = self.uploaded(submission, challenge=challenge, holes="answer")
+        self.assertIn("answer = 2", self.run_.logs["answers"])
+        self.expect_export(("passed", "ok"), upload)
+        self.assertIn("answer = 2", self.run_.logs["answers"])
+
+    def test_I34_requires_explicit_data_even_with_a_proof(self):
+        template = "def answer : Nat := VALUE\ntheorem target : answer = 6 := PROOF\n"
+        challenge = self.lean("Chal", {"Chal.lean": template.replace("VALUE", "sorry").replace("PROOF", "sorry")})
+        for value in ("2 + 4", "helper", "([1, 6].find? (· == 6)).getD 0"):
+            proof = "def helper : Nat := 6\n" + template.replace("VALUE", value).replace("PROOF", "rfl")
+            with self.subTest(value=value):
+                self.expect(("rejected", "invalid_answer"), self.sub(proof), challenge=challenge, holes="answer")
+
+        choice = (
+            "theorem existsAnswer : ∃ n : Nat, n = 6 := ⟨6, rfl⟩\n"
+            + template.replace("def answer", "noncomputable def answer")
+                      .replace("VALUE", "Classical.choose existsAnswer")
+                      .replace("PROOF", "Classical.choose_spec existsAnswer")
+        )
+        upload = self.uploaded(choice, challenge=challenge, holes="answer")
+        self.expect_export(("rejected", "invalid_answer"), upload)
+
+    def test_I34_accepts_constructor_data_and_exact_propositions(self):
+        template = """inductive Data where
+  | details (numbers : List Int) (flag : Bool) (text : String)
+def data : Data := DATA
+def claim : Prop := PROP
+theorem target : data = Data.details [-6, 2] true "hello" ∧ (claim ↔ False) := PROOF
+"""
+        challenge = self.lean("Chal", {"Chal.lean": template.replace("DATA", "sorry")
+                              .replace("PROP", "sorry").replace("PROOF", "sorry")})
+        solution = template.replace("DATA", 'Data.details [-6, 2] true "hello"').replace("PROP", "False")
+        self.expect(("passed", "ok"), self.sub(solution.replace("PROOF", "⟨rfl, Iff.rfl⟩")),
+                    challenge=challenge, holes="data, claim")
+        self.expect(("rejected", "invalid_answer"), self.sub(solution.replace(":= False", ":= True ∧ False")
+                    .replace("PROOF", "by simp [data, claim]")), challenge=challenge, holes="data, claim")
+
+    def test_I34_refuses_invalid_holes_before_a_market_opens(self):
+        cases = [
+            "theorem target : True := trivial",
+            "def answer : Nat := 6\ntheorem target : answer = 6 := rfl",
+            "def answer : Nat := sorry\ntheorem target : True := by have _ := answer; trivial",
+            "def answer : Nat → Nat := sorry\ntheorem target : answer 0 = 0 := sorry",
+            "def answer : True := sorry\ntheorem target : answer = True.intro := sorry",
+        ]
+        for source in cases:
+            with self.subTest(source=source):
+                challenge = self.lean("Chal", {"Chal.lean": source + "\n"})
+                self.expect(("couldnt_finish", "challenge_invalid"), self.sub(PROOF), challenge=challenge, holes="answer")
 
     def test_compile_time_code_can_read_the_installed_lean_sources(self):
         source = """import Lean
@@ -746,9 +821,9 @@ lean_lib Proof where
 
     # Uploaded exports (proofexchange.org#33): the export a build made, uploaded as its submitter would, judged by `verify_export`.
 
-    def uploaded(self, text, compress=True):
+    def uploaded(self, text, compress=True, **challenge):
         """The submission's own export, as `verify` built it, compressed for an upload."""
-        self.judge(self.sub(text))
+        self.judge(self.sub(text), **challenge)
         export = self.run_.files["build.export"]
         if not compress:
             return export
@@ -758,7 +833,7 @@ lean_lib Proof where
 
     def judge_export(self, upload):
         challenge = self.checked.files["build.export"]
-        params = {"challenge": {"commit": "0" * 40, "params": {"module": "Chal", "theorem": "target"}}}
+        params = {"challenge": self.challenge_params}
         return self.go("verify_export", {"export": upload, "challenge_export": challenge}, params)
 
     def expect_export(self, want, upload):
