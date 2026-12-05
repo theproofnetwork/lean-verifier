@@ -5,6 +5,9 @@ A **submission** is a proof of it. Both are Lean 4 packages in public GitHub rep
 
 [Back to the overview](../README.md) · [Tricks and exploits](tricks-and-exploits.md)
 
+The published manifest declares the market’s Lean statement preview and the instructions for the repository
+and export submission methods. The challenge check extracts the preview from the pinned module.
+
 ## Rules for both
 
 A challenge or a submission is a repository at one commit. The platform copies it when it is submitted, so later

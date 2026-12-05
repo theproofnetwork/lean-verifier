@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, "/opt/px")
 import px  # noqa: E402
+from statement import preview  # noqa: E402
 
 def read(side, job):
     commit = job[side]["commit"]
@@ -54,6 +55,13 @@ def main(side):
         except px.Bad as e:
             # The challenge was checked with it, so this is ours, never the submitter's.
             px.fault(f"the challenge's parameters can't be read: {e}")
+    if side == "challenge":
+        path = c.replace(".", "/") + ".lean"
+        try:
+            source = px.show(px.TMP / side, job[side]["commit"], path, limit=512_000)
+        except px.Bad:
+            source = None
+        out("preview", json.dumps(preview(source, theorem, path), ensure_ascii=False))
     seen = dict.fromkeys((p["url"], p["commit"]) for p in packages)
     out("wanted", json.dumps([{"name": f"{i}-{url.rsplit('/', 1)[-1]}"[:200], "url": url, "commit": commit}
                               for i, (url, commit) in enumerate(seen)]))

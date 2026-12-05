@@ -27,7 +27,7 @@ The verifier doesn't check the source challenge since that is literally the mark
 This leads to some [tricks](docs/tricks-and-exploits.md#part-1-a-statement-that-isnt-what-it-seems) that can fool traders:
 
 - There might be trivial statements or unprovable ones.
-- Only the theorem line of the challenge is displayed on the market page. However the other lines may contain redefinitions (e.g of the + operator) that alter the statements meaning.
+- The market page shows an excerpt of the pinned challenge declaration and links to the full source. However the other lines may contain redefinitions (e.g of the + operator) that alter the statements meaning.
 - Only the lean statement counts so title and description outright lie to you.
 
 If you encounter one of the last two, please report it as we are quick to ban such behaviour.
