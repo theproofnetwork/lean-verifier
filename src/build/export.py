@@ -1,24 +1,37 @@
 #!/usr/bin/env python3
 """export.py <challenge|submission>: exports what a verdict needs from the compiled module."""
+import json
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 sys.path.insert(0, "/opt/px")
 import px  # noqa: E402
+
+
+def search_path(ws):
+    saved = ws / px.LAKE_SEARCH_PATH
+    if not saved.is_file():
+        return px.lean_path(json.loads((px.IN / "plan.own").read_text()), ws)
+
+    # Lake resolved this path in compile. The dependency mounts keep their names.
+    archive = px.OUT / "archive"
+    paths = []
+    for entry in saved.read_text().split(os.pathsep):
+        path = Path(entry)
+        paths.append(str(ws / path.relative_to(archive)) if path.is_relative_to(archive) else entry)
+    return os.pathsep.join(paths)
 
 
 def main(side):
     ws, module = px.TMP / "ws", px.job()[side]["params"]["module"]
     subprocess.run(["cp", "-r", "--no-preserve=mode", f"{px.IN}/compile.archive", str(ws)], check=True)
     px.source(side, ws)
-    over = px.deps()
-    env = subprocess.run(["lake", over, "env", "/usr/bin/printenv", "LEAN_PATH"], cwd=ws, env=px.lake_env(),
-                         stdout=subprocess.PIPE, text=True)
-    if env.returncode:
-        px.fault("no search path")
+    path = search_path(ws)
     targets = [t for t in (px.IN / "ask.targets").read_text().splitlines() if t]
     env = {"PATH": "/opt/lean/bin", "HOME": "/tmp", "LEAN_ABORT_ON_PANIC": "1", "LEAN_SYSROOT": "/opt/lean",
-           "LEAN_PATH": env.stdout.strip()}
+           "LEAN_PATH": path}
     # A declaration the module lacks is left out: comparator says then what is missing.
     while targets:
         with open(px.OUT / "export", "wb") as out:

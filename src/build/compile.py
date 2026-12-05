@@ -9,14 +9,15 @@ It calls `lean` for the package's own modules itself, as Lake would (#22): Lake
 would first check that each of the dependencies' modules is up to date, more than
 8,000 for Mathlib, which the archives' keys already say. How Lake would call it
 comes from the plan step (`plan.own`), which is untrusted like this step: what it
-says is checked, and whatever Lake would do beyond calling `lean` (the module
-system, plugins, precompiled modules, extra targets), or anything odd, is left to
+says is checked, and whatever Lake would do beyond calling `lean` (plugins,
+precompiled modules, extra targets), or anything odd, is left to
 `lake build`, as before."""
 import json
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, "/opt/px")
@@ -25,6 +26,7 @@ import px  # noqa: E402
 LIB, IR = ".lake/build/lib/lean", ".lake/build/ir"
 MAX_MODULES = 1000
 LEAN = "/opt/lean/bin/lean"
+MODULE_ARTIFACTS = ("olean.server", "olean.private", "ir.sig", "ir")
 
 
 class Lake(Exception):
@@ -84,6 +86,9 @@ def modules_of(own, ws):
             raise Lake(f"{name} is read from {src[:200]}")
         regular(ws, src)
         args, options, package, imports = m.get("args"), m.get("options"), m.get("package"), m.get("imports")
+        is_module = m.get("isModule", False)
+        if not isinstance(is_module, bool):
+            raise Lake(f"the module flag of {name}")
         if not isinstance(args, list) or len(args) > 100 or not all(isinstance(a, str) and len(a) < 1000 and "\0" not in a for a in args):
             raise Lake(f"the arguments for {name}")
         if not isinstance(options, dict) or len(options) > 100 or not all(isinstance(k, str) and scalar(v) for k, v in options.items()):
@@ -93,7 +98,7 @@ def modules_of(own, ws):
         if not isinstance(imports, list) or not all(isinstance(i, str) for i in imports):
             raise Lake(f"the imports of {name}")
         by_name[name] = {**where, "name": name, "src": src, "args": args, "options": options, "package": package,
-                         "imports": sorted(set(imports))}
+                         "isModule": is_module, "imports": sorted(set(imports))}
     order, placed = [], set()
 
     def add(name, path=()):
@@ -111,42 +116,21 @@ def modules_of(own, ws):
     return order
 
 
-def lean_path(own, ws):
-    """LEAN_PATH as Lake would set it: the packages' compiled modules, in its order."""
-    packages = {p["name"]: p for p in json.loads((px.IN / "plan.packages").read_text())}
-    found, root = [], 0
-    entries = own.get("leanPath")
-    if not isinstance(entries, list) or len(entries) > 200:
-        raise Lake("no search path")
-    for e in entries:
-        if not isinstance(e, list) or len(e) != 2:
-            raise Lake("not a search path")
-        name, lib = e
-        if name is None:
-            # This step writes the package's modules there.
-            if lib != LIB:
-                raise Lake("the package's modules go elsewhere")
-            root += 1
-            found.append(str(ws / LIB))
-        elif isinstance(name, str) and name in packages and isinstance(packages[name].get("item"), int):
-            p = packages[name]
-            sub = [relative(p["subDir"])] if p.get("subDir") else []
-            found.append(str(px.IN.joinpath(f"deps-{p['item']}.archive", *sub, relative(lib))))
-        else:
-            raise Lake(f"no archive for {str(name)[:200]!r}")
-    if root != 1:
-        raise Lake("no place for the package's modules")
-    return ":".join(found)
+def outputs(ws, m):
+    files = [ws / m[k] for k in ("olean", "ilean", "c")]
+    if m["isModule"]:
+        files.extend(files[0].with_suffix(f".{ext}") for ext in MODULE_ARTIFACTS)
+    return files
 
 
 def done(ws, m):
-    return px.finished(ws / m["trace"]) and all((ws / m[k]).is_file() for k in ("olean", "ilean", "c"))
+    return px.finished(ws / m["trace"]) and all(p.is_file() for p in outputs(ws, m))
 
 
 def clear(ws, m):
     """What a module that wasn't finished left, as Lake clears before it compiles."""
-    for k in ("olean", "ilean", "c", "trace", "setup"):
-        (ws / m[k]).unlink(missing_ok=True)
+    for path in [ws / m["trace"], ws / m["setup"], *outputs(ws, m)]:
+        path.unlink(missing_ok=True)
 
 
 def jobs():
@@ -179,14 +163,14 @@ def report(log, src):
 
 
 def direct(ws, modules, path):
-    """`lean` for each module that isn't done yet, once those it imports are. 0 when all compiled, 1 when one didn't."""
+    """Run `lean` for each unfinished module once its imports are ready."""
     env = {**px.lake_env(), "LEAN_PATH": path}
     finished = {m["name"] for m in modules if done(ws, m)}
     for m in modules:
         if m["name"] not in finished:
             clear(ws, m)
     left = [m for m in modules if m["name"] not in finished]
-    running, failed, at_once = {}, False, jobs()
+    running, failure, at_once = {}, 0, jobs()
 
     def kill():
         for p, *_ in running.values():
@@ -201,14 +185,15 @@ def direct(ws, modules, path):
     signal.signal(signal.SIGTERM, save)
     print(f"{len(finished)} of {len(modules)} modules compiled before; calling lean for the others", flush=True)
     while left or running:
-        while left and not failed and not px.Saving.asked and len(running) < at_once:
+        while left and not failure and not px.Saving.asked and len(running) < at_once:
             m = next((m for m in left if set(m["imports"]) <= finished), None)
             if m is None:
                 break
             left.remove(m)
             for k in ("olean", "c", "setup"):
                 (ws / m[k]).parent.mkdir(parents=True, exist_ok=True)
-            setup = {"name": m["name"], "package": m["package"], "isModule": False, "importArts": {},
+            # Lean can find the complete olean and IR parts through LEAN_PATH.
+            setup = {"name": m["name"], "package": m["package"], "isModule": m["isModule"], "importArts": {},
                      "dynlibs": [], "plugins": [], "options": m["options"]}
             (ws / m["setup"]).write_text(json.dumps(setup, indent=2))
             command = [LEAN, *m["args"], str(ws / m["src"]), "-o", str(ws / m["olean"]), "-i", str(ws / m["ilean"]),
@@ -231,13 +216,18 @@ def direct(ws, modules, path):
         log.seek(0)
         errors = report(log.read(), m["src"])
         log.close()
-        if failed or px.Saving.asked:
+        if failure or px.Saving.asked:
             clear(ws, m)
         elif p.returncode or errors:
             # As Lake: a module that doesn't compile fails the build. The others are of no use then.
             print(f"✖ {m['name']}: lean exited with {p.returncode}", flush=True)
             clear(ws, m)
-            failed = True
+            failure = 1
+            kill()
+        elif m["isModule"] and not all(p.is_file() for p in outputs(ws, m)):
+            print(f"Lean did not produce all artifacts for {m['name']}", flush=True)
+            clear(ws, m)
+            failure = 126
             kill()
         else:
             # Last, as Lake writes it: a module without it is unfinished (px.drop_unfinished).
@@ -251,7 +241,7 @@ def direct(ws, modules, path):
         px.clean(ws)
         print("told to save what is there", flush=True)
         px.again()
-    return 1 if failed or left else 0
+    return failure or int(bool(left))
 
 
 def main(side):
@@ -259,14 +249,28 @@ def main(side):
     px.source(side, ws)
     try:
         own = json.loads((px.IN / "plan.own").read_text())
-        modules, path = modules_of(own, ws), lean_path(own, ws)
+        modules, path = modules_of(own, ws), px.lean_path(own, ws, root_lib=LIB)
         if module not in {m["name"] for m in modules}:
             raise Lake(f"the plan lacks {module}")
-    except (Lake, OSError, ValueError, KeyError, TypeError, RecursionError) as e:
+    except (Lake, px.Bad, OSError, ValueError, KeyError, TypeError, RecursionError) as e:
         print(f"Lake compiles the package: {str(e)[:500]}", flush=True)
-        code = px.build(["lake", "build", "--no-cache", px.deps(), f"+{module}"], ws)
+        overrides = px.deps()
+        code = px.build(["lake", "build", "--no-cache", overrides, f"+{module}"], ws)
+        if not code:
+            # A Lake configuration can depend on the directory in which it was loaded.
+            with tempfile.TemporaryFile(mode="w+t", dir=px.TMP) as path_output:
+                if px.run_saving(["lake", overrides, "env", "/usr/bin/printenv", "LEAN_PATH"], ws, stdout=path_output):
+                    px.fault("Lake could not resolve the search path")
+                path_output.seek(0)
+                search = path_output.read().rstrip("\n")
+            saved_path = ws / px.LAKE_SEARCH_PATH
+            saved_path.parent.mkdir(exist_ok=True)
+            saved_path.write_text(search)
     else:
         code = direct(ws, modules, path)
+        if code == 126:
+            sys.exit(code)
+        (ws / px.LAKE_SEARCH_PATH).unlink(missing_ok=True)
     if code:
         # Only its own code is its fault.
         for i, p in enumerate(json.loads((px.IN / "plan.packages").read_text())):

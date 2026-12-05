@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 IN, OUT, TMP = Path("/in"), Path("/out"), Path("/tmp")
+LAKE_SEARCH_PATH = Path(".lake/px-lean-path")
 COMMIT = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 MODULE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 URL = re.compile(r"^https://[a-z0-9.-]+(:443)?/[A-Za-z0-9._~%/-]+$")
@@ -194,6 +195,45 @@ def deps():
     return f"--packages={TMP}/overrides.json"
 
 
+def lean_path(own, ws, *, root_lib=None):
+    """Lake's workspace search order with library directories rebased onto the mounted archives."""
+    def relative(path):
+        if not isinstance(path, str) or any(c in path for c in (os.pathsep, "\0")) or os.path.isabs(path):
+            raise Bad("a search directory must be relative and usable in LEAN_PATH")
+        return Path(path)
+
+    entries = own.get("leanPath") if isinstance(own, dict) else None
+    if not isinstance(entries, list):
+        raise Bad("no search path")
+    packages = {p["name"]: (p.get("item", i), p.get("subDir", ""))
+                for i, p in enumerate(json.loads((IN / "plan.packages").read_text()))}
+    found, roots = [], 0
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 2:
+            raise Bad("not a search path entry")
+        name, lib = entry
+        if name is None:
+            if root_lib is not None and lib != root_lib:
+                raise Bad("the package's modules go elsewhere")
+            roots += 1
+            archive, sub = ws, Path()
+        elif isinstance(name, str) and name in packages:
+            item, sub = packages[name]
+            if type(item) is not int or item < 0:
+                raise Bad("invalid dependency archive index")
+            archive, sub = IN / f"deps-{item}.archive", relative(sub)
+        else:
+            raise Bad(f"no archive for {str(name)[:200]!r}")
+        # A nested package can place its build directory beside the package, within the archive.
+        directory = sub / relative(lib)
+        if os.path.normpath(directory).split(os.sep, 1)[0] == "..":
+            raise Bad("a search directory is outside its archive")
+        found.append(archive / directory)
+    if roots != 1:
+        raise Bad("expected one search directory for the root package")
+    return os.pathsep.join(map(str, found))
+
+
 def again():
     """Keep what is there, and go on in another run."""
     sys.exit(75)
@@ -222,18 +262,24 @@ def build(command, package, can_save=True):
     """Lake, in a package whose directory is an archive. When it is told to stop, it saves what is there instead."""
     if not can_save:
         return run(command, cwd=package)
+    return run_saving(command, package, writes_modules=True)
+
+
+def run_saving(command, package, *, stdout=None, writes_modules=False):
+    """Run a command in the archive and keep completed work if the quota runs low."""
     signal.signal(signal.SIGTERM, _save)
     code = None
     if not Saving.asked:
         print("+", " ".join(command)[:500], flush=True)
-        with subprocess.Popen(command, env=lake_env(), stderr=subprocess.STDOUT, start_new_session=True, cwd=package) as p:
+        stderr = subprocess.STDOUT if stdout is None else None
+        with subprocess.Popen(command, env=lake_env(), stdout=stdout, stderr=stderr, start_new_session=True, cwd=package) as p:
             Saving.child = p
             if Saving.asked:
                 _save()
             code = p.wait()
             Saving.child = None
     if Saving.asked:
-        if code != 0:
+        if writes_modules and code != 0:
             drop_unfinished(package)
         clean(package)
         print("told to save what is there", flush=True)
