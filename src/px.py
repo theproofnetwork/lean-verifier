@@ -82,8 +82,24 @@ def job():
 
 
 def verdict(status, reason, message=""):
-    text = {"status": status, "reason": reason, "message": message[:15000]}
-    (OUT / "verdict.json").write_text(json.dumps(text))
+    # executor/src/job.rs reads at most 64 KiB, including JSON escaping.
+    message = message[:15000]
+
+    def encode(preview):
+        return json.dumps({"status": status, "reason": reason, "message": preview},
+                          ensure_ascii=False).encode("utf-8", errors="backslashreplace")
+
+    encoded = encode(message)
+    if len(encoded) > 64 * 1024:
+        low, high = 0, len(message)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if len(encode(message[:mid] + "…")) <= 64 * 1024:
+                low = mid
+            else:
+                high = mid - 1
+        encoded = encode(message[:low] + "…")
+    (OUT / "verdict.json").write_bytes(encoded)
 
 
 def git(*args, cwd=None, text=True):

@@ -117,6 +117,16 @@ theorem target : answer = @Payload.mk 5 true := PROOF
         solution = template.replace("VALUE", "@Payload.mk 5 true").replace("PROOF", "rfl")
         self.expect(("passed", "ok"), self.sub(solution), challenge=challenge, holes="answer")
 
+    def test_I34_answer_constrained_by_a_constructor(self):
+        template = """def answer : Nat := VALUE
+inductive Correct : Prop where
+  | intro : answer = 5 → Correct
+theorem target : Correct := PROOF
+"""
+        challenge = self.lean("Chal", {"Chal.lean": template.replace("VALUE", "sorry").replace("PROOF", "sorry")})
+        solution = template.replace("VALUE", "5").replace("PROOF", "Correct.intro rfl")
+        self.expect(("passed", "ok"), self.sub(solution), challenge=challenge, holes="answer")
+
     def test_I34_accepts_a_small_ramsey_number(self):
         question = """import Lean
 def answer : Nat := VALUE

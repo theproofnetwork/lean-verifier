@@ -1,8 +1,8 @@
 diff --git a/Main.lean b/Main.lean
-index 0df4fe3..e3e7ed7 100644
+index 0df4fe3..bd653d5 100644
 --- a/Main.lean
 +++ b/Main.lean
-@@ -288,6 +288,201 @@ def stringStream (s : String) : BaseIO IO.FS.Stream := do
+@@ -288,6 +288,203 @@ def stringStream (s : String) : BaseIO IO.FS.Stream := do
    }
    return IO.FS.Stream.ofBuffer ref
 
@@ -19,6 +19,8 @@ index 0df4fe3..e3e7ed7 100644
 +    seen := seen.insert name
 +    if let some info := env.constMap[name]? then
 +      pending := pending ++ info.type.getUsedConstants
++      if let .inductInfo ind := info then
++        pending := pending ++ ind.ctors.toArray
 +      if let .defnInfo defn := info then
 +        if !holes.contains name then
 +          pending := pending ++ defn.value.getUsedConstants
@@ -204,7 +206,7 @@ index 0df4fe3..e3e7ed7 100644
  /-- What the comparison says, without running any kernel. -/
  def compareOnly (challengeExport : String) (solutionExport : String) : M Export.ExportedEnv := do
    let challenge ← Export.parseStream (← stringStream challengeExport)
-@@ -430,6 +625,19 @@ def main (args : List String) : IO Unit := do
+@@ -430,6 +627,19 @@ def main (args : List String) : IO Unit := do
          enable_nanoda? := none, external_kernels? := none }
      if let some error ← Comparator.M.run (Comparator.runBuiltinKernel solution) cfg (needsToolchain := false) then
        throw <| IO.userError error
