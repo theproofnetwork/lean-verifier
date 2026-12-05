@@ -11,6 +11,7 @@ IN, OUT, TMP = Path("/in"), Path("/out"), Path("/tmp")
 LAKE_SEARCH_PATH = Path(".lake/px-lean-path")
 COMMIT = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 MODULE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+DECLARATION = re.compile(r"[A-Za-z_][A-Za-z0-9_'!?]*(\.[A-Za-z_][A-Za-z0-9_'!?]*)*")
 URL = re.compile(r"^https://[a-z0-9.-]+(:443)?/[A-Za-z0-9._~%/-]+$")
 # As in the contract: below an archive.
 SUBDIR = re.compile(r"^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*$")
@@ -50,13 +51,55 @@ def allowed(constructive):
     raise Bad("the parameter constructive is true or false")
 
 
+def answer_holes(value, theorem):
+    if value is None:
+        return []
+    if not isinstance(value, str) or not value or len(value) > 2000:
+        raise Bad("answer holes must be a comma-separated list of declaration names")
+    names = [name.strip() for name in value.split(",")]
+    if any(len(name) > 200 or not DECLARATION.fullmatch(name) for name in names):
+        raise Bad("each answer hole must be a dotted Lean declaration name")
+    if theorem in names or len(set(names)) != len(names):
+        raise Bad("answer holes must be distinct from each other and the theorem")
+    return names
+
+
+def comparison_config(params, solution_module, solution_export):
+    theorem = params["theorem"]
+    return {
+        "challenge_module": params["module"],
+        "solution_module": solution_module,
+        "theorem_names": [theorem],
+        "definition_names": answer_holes(params.get("holes"), theorem),
+        "permitted_axioms": allowed(params.get("constructive")),
+        "challenge_export": "/in/job.challenge_export",
+        "solution_export": solution_export,
+    }
+
+
 def job():
     return json.loads((IN / "job.json").read_text())
 
 
 def verdict(status, reason, message=""):
-    text = {"status": status, "reason": reason, "message": message[:15000]}
-    (OUT / "verdict.json").write_text(json.dumps(text))
+    # executor/src/job.rs reads at most 64 KiB, including JSON escaping.
+    message = message[:15000]
+
+    def encode(preview):
+        return json.dumps({"status": status, "reason": reason, "message": preview},
+                          ensure_ascii=False).encode("utf-8", errors="backslashreplace")
+
+    encoded = encode(message)
+    if len(encoded) > 64 * 1024:
+        low, high = 0, len(message)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if len(encode(message[:mid] + "…")) <= 64 * 1024:
+                low = mid
+            else:
+                high = mid - 1
+        encoded = encode(message[:low] + "…")
+    (OUT / "verdict.json").write_bytes(encoded)
 
 
 def git(*args, cwd=None, text=True):

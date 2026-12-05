@@ -115,15 +115,11 @@ def check_line(line, n):
 def config(challenge):
     """What comparator compares, as `ask.config` is for a repository. The solution's module doesn't matter for an
     export: comparator only reads it when it builds the solution itself."""
-    params = challenge["params"]
     try:
-        axioms = px.allowed(params.get("constructive"))
+        return px.comparison_config(challenge["params"], "Submission", "/in/unpack.export")
     except px.Bad as e:
         # The challenge was checked with it, so this is ours, never the submitter's.
         px.fault(f"the challenge's parameters can't be read: {e}")
-    return {"challenge_module": params["module"], "solution_module": "Submission", "theorem_names": [params["theorem"]],
-            "permitted_axioms": axioms, "challenge_export": "/in/job.challenge_export",
-            "solution_export": "/in/unpack.export"}
 
 
 def main():

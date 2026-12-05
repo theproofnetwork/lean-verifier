@@ -83,7 +83,7 @@ def lean_own(config):
     the image was built, by comparator itself: each axiom's name, universe parameters and type, and
     everything they and the kernel's built-in constants stand on (`Eq`, `Iff`, `Nat`, ...)."""
     with open("/tmp/lean.json", "w") as f:
-        json.dump({**config, "theorem_names": [], "challenge_export": INIT_EXPORT}, f)
+        json.dump({**config, "theorem_names": [], "definition_names": [], "challenge_export": INIT_EXPORT}, f)
     code, _, err = run("/opt/px/comparator", "--compare", "/tmp/lean.json")
     message = error_of(err)
     if code == 0:
@@ -103,6 +103,14 @@ def challenge():
     """Compared with itself: it has the theorem and all it stands on, on the allowed axioms and the `sorry` of its proof.
     Then its allowed axioms are compared with Lean's own."""
     config = json.loads(open(CONFIG).read())
+    holes = config.get("definition_names", [])
+    if holes:
+        code, _, err = run("/opt/px/comparator", "--check-challenge-holes", EXPORT, config["theorem_names"][0], *holes)
+        if code:
+            message = error_of(err)
+            if message.startswith("Invalid challenge hole: "):
+                return "decline", "challenge_invalid", message.removeprefix("Invalid challenge hole: ")
+            return "fault", "verifier_error", f"Challenge answer check failed ({code}): {message}"
     config["challenge_export"] = config["solution_export"]
     for sorry in ([], ["sorryAx"]):
         with open("/tmp/config.json", "w") as f:
@@ -119,6 +127,23 @@ def challenge():
     if message.startswith(MISMATCH + CHALLENGE + ("Illegal axiom detected: ",)):
         return "decline", "challenge_invalid", f"The challenge can't be judged: {message}"
     return "fault", "verifier_error", f"comparator failed ({code}): {message}"
+
+
+def answers():
+    holes = json.loads(open(CONFIG).read()).get("definition_names", [])
+    if not holes:
+        return "accept", "ok", ""
+    code, out, err = run("/opt/px/comparator", "--check-answers", INIT_EXPORT, EXPORT, *holes)
+    if code == 0:
+        answers = json.loads(out)
+        preview = "Submitted answers — " + " · ".join(f"{name} = {value}" for name, value in answers)
+        if len(preview) > 9000:
+            preview = preview[:9000] + "…"
+        return "accept", "ok", preview
+    message = error_of(err)
+    if message.startswith("Invalid answer: "):
+        return "reject", "invalid_answer", message.removeprefix("Invalid answer: ")
+    return "fault", "verifier_error", f"Submission answer check failed ({code}): {message}"
 
 
 def lean():
@@ -157,7 +182,7 @@ def eink0rn():
 
 
 status, reason, message = {"challenge": challenge, "comparator": comparator, "lean": lean, "nanoda": nanoda,
-                           "eink0rn": eink0rn}[sys.argv[1]]()
+                           "eink0rn": eink0rn, "answers": answers}[sys.argv[1]]()
 if OF_CHALLENGE and status == "reject":
     # Whoever proved it would be rejected for what the challenge contains.
     status, reason = "decline", "challenge_invalid"

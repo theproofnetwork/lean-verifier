@@ -39,6 +39,7 @@ FROM toolchain AS init
 ENV PATH=/opt/lean/bin:/usr/bin:/bin
 RUN echo '{"challenge_module": "Init", "solution_module": "Init", "theorem_names": [], "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]}' >/init.json \
     && /opt/bin/comparator --print-export-targets /init.json >/init.targets \
+    && /opt/bin/comparator --answer-primitives >>/init.targets \
     && LEAN_PATH=/opt/lean/lib/lean xargs -a /init.targets lean4export Init -- >/init.export \
     && test -s /init.export
 

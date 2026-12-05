@@ -64,6 +64,13 @@ class Manifest(unittest.TestCase):
         self.assertEqual(len(preview(other, "Math.goal", "C.lean")["text"]), MAX_TEXT)
         self.assertEqual(preview(None, "Math.goal", "C.lean"), {})
 
+    def test_answer_check_reuses_the_comparison_groups_export(self):
+        for name in ("verify", "verify_export"):
+            steps = {step["name"]: step for step in manifest()["entrypoints"][name]["steps"]}
+            self.assertEqual(steps["answers"]["group"], steps["comparator"]["group"])
+            self.assertTrue(set(steps["answers"]["inputs"]) <= set(steps["comparator"]["inputs"]))
+            self.assertTrue(steps["answers"]["check"])
+
     def test_I33_verify_export_runs_the_same_checks_as_verify(self):
         # Was platform/tests/unit/export-upload.test.ts there (proofexchange.org#33): an uploaded export goes through
         # `unpack`, then every trusted check of `verify` but the two that read a repository; nothing untrusted runs.

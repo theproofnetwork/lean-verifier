@@ -41,20 +41,18 @@ def main(side):
             raise px.Bad("the theorem's name isn't supported")
         if side == "submission" and (s == c or s.startswith(c + ".")):
             raise px.Bad(f"the submission's module may not be the challenge's, {c}, or below it")
-        constructive = job["challenge"]["params"].get("constructive")
-        if side == "challenge":
-            axioms = px.allowed(constructive)
     except px.Bad as e:
         if side == "challenge":
             return px.verdict("decline", "challenge_invalid", f"The challenge breaks the package rules: {e}.")
         return px.verdict("reject", "invalid_package", f"The submission breaks the package rules: {e}.")
 
-    if side == "submission":
-        try:
-            axioms = px.allowed(constructive)
-        except px.Bad as e:
-            # The challenge was checked with it, so this is ours, never the submitter's.
-            px.fault(f"the challenge's parameters can't be read: {e}")
+    try:
+        config = px.comparison_config(job["challenge"]["params"], s, "/in/build.export")
+    except px.Bad as e:
+        if side == "challenge":
+            return px.verdict("decline", "challenge_invalid", f"The challenge breaks the package rules: {e}.")
+        # The challenge was checked with it, so this is ours, never the submitter's.
+        px.fault(f"the challenge's parameters can't be read: {e}")
     if side == "challenge":
         path = c.replace(".", "/") + ".lean"
         try:
@@ -65,9 +63,7 @@ def main(side):
     seen = dict.fromkeys((p["url"], p["commit"]) for p in packages)
     out("wanted", json.dumps([{"name": f"{i}-{url.rsplit('/', 1)[-1]}"[:200], "url": url, "commit": commit}
                               for i, (url, commit) in enumerate(seen)]))
-    out("config", json.dumps({
-        "challenge_module": c, "solution_module": s, "theorem_names": [theorem], "permitted_axioms": axioms,
-        "challenge_export": "/in/job.challenge_export", "solution_export": "/in/build.export"}))
+    out("config", json.dumps(config))
     out("targets", subprocess.run(["/opt/px/comparator", "--print-export-targets", str(px.OUT / "config")],
                                   check=True, stdout=subprocess.PIPE, text=True).stdout)
     px.verdict("accept", "ok")

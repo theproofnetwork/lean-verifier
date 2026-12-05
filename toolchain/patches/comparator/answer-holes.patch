@@ -1,0 +1,229 @@
+diff --git a/Main.lean b/Main.lean
+index 0df4fe3..bd653d5 100644
+--- a/Main.lean
++++ b/Main.lean
+@@ -288,6 +288,203 @@ def stringStream (s : String) : BaseIO IO.FS.Stream := do
+   }
+   return IO.FS.Stream.ofBuffer ref
+
++/-- Follow what the statement depends on without looking at proof bodies or the
++    placeholder values. An answer can occur through a definition in the statement. -/
++def statementDependencies (env : Export.ExportedEnv) (statement : Lean.Expr)
++    (holes : Std.HashSet Lean.Name) : Std.HashSet Lean.Name := Id.run do
++  let mut pending := statement.getUsedConstants
++  let mut seen := {}
++  while let some name := pending.back? do
++    pending := pending.pop
++    if seen.contains name then
++      continue
++    seen := seen.insert name
++    if let some info := env.constMap[name]? then
++      pending := pending ++ info.type.getUsedConstants
++      if let .inductInfo ind := info then
++        pending := pending ++ ind.ctors.toArray
++      if let .defnInfo defn := info then
++        if !holes.contains name then
++          pending := pending ++ defn.value.getUsedConstants
++  return seen
++
++def numeral (value : Lean.Expr) : Option (Lean.Name × Lean.Name × Nat) := do
++  guard (value.isAppOfArity ``OfNat.ofNat 3)
++  let #[type, lit, inst] := value.getAppArgs | none
++  let .lit (.natVal n) := lit | none
++  let instName ←
++    if type.isConstOf ``Nat then some ``instOfNatNat
++    else if type.isConstOf ``Int then some ``instOfNat
++    else none
++  guard (inst.isAppOfArity instName 1 && inst.appArg! == lit)
++  return (type.constName!, instName, n)
++
++mutual
++/-- Data fields have inductive types that can be inspected without evaluating a
++    type alias or a function. String literals are a primitive of the export. -/
++partial def isAnswerType (env : Export.ExportedEnv) (type : Lean.Expr) : Bool := Id.run do
++  if type == .sort .zero then
++    return true
++  let mut pending := #[type]
++  let mut seen : Std.HashSet Lean.Expr := {}
++  while let some type := pending.back? do
++    pending := pending.pop
++    if seen.contains type then
++      continue
++    seen := seen.insert type
++    let .const name levels := type.getAppFn | return false
++    if type.isConstOf ``String then
++      continue
++    let some (.inductInfo info) := env.constMap[name]? | return false
++    let params := type.getAppArgs
++    if info.numIndices != 0 || info.isUnsafe || params.size != info.numParams then
++      return false
++    let mut result := info.type.instantiateLevelParams info.levelParams levels
++    for param in params do
++      let .forallE _ domain body _ := result | return false
++      result := body.instantiate1 param
++      if domain.isSort then
++        pending := pending.push param
++      else
++        pending := pending.push domain
++        unless (literal env param).isSome do return false
++    let .sort level := result | return false
++    if !level.isNeverZero then
++      return false
++    for ctor in info.ctors do
++      let some (.ctorInfo ctor) := env.constMap[ctor]? | return false
++      let mut fields := ctor.type.instantiateLevelParams ctor.levelParams levels
++      for param in params do
++        let .forallE _ _ body _ := fields | return false
++        fields := body.instantiate1 param
++      for _ in [:ctor.numFields] do
++        let .forallE _ field body _ := fields | return false
++        pending := pending.push field
++        fields := body
++  return true
++
++/-- Validate the original expression and collect the core numeral declarations
++    whose definitions must match Init. The worklist shares repeated expressions. -/
++partial def literal (env : Export.ExportedEnv) (value : Lean.Expr) :
++    Option (Std.HashSet Lean.Name) := Id.run do
++  let mut trusted : Std.HashSet Lean.Name := {}
++  let mut seen : Std.HashSet Lean.Expr := {}
++  let mut pending := #[value]
++  while let some term := pending.back? do
++    pending := pending.pop
++    if seen.contains term then
++      continue
++    seen := seen.insert term
++    if let .lit (.strVal _) := term then
++      trusted := trusted.insert ``String
++      continue
++    if term.isLit then
++      continue
++    if let some (_, inst, _) := numeral term then
++      trusted := (trusted.insert ``OfNat.ofNat).insert inst
++      continue
++    if term.isAppOfArity ``Neg.neg 3 then
++      let #[type, inst, arg] := term.getAppArgs | return none
++      let some (argType, numeralInst, _) := numeral arg | return none
++      unless type.isConstOf ``Int && inst.isConstOf ``Int.instNegInt && argType == ``Int do
++        return none
++      trusted := ((trusted.insert ``Neg.neg).insert ``Int.instNegInt).insert ``OfNat.ofNat
++      trusted := trusted.insert numeralInst
++      continue
++    let .const name levels := term.getAppFn | return none
++    let some (.ctorInfo ctor) := env.constMap[name]? | return none
++    if ctor.induct == ``String then
++      return none
++    let args := term.getAppArgs
++    unless args.size == ctor.numParams + ctor.numFields do
++      return none
++    let mut telescope := ctor.type.instantiateLevelParams ctor.levelParams levels
++    for arg in args[0:ctor.numParams] do
++      let .forallE _ domain body _ := telescope | return none
++      if domain.isSort then
++        unless isAnswerType env arg && arg != .sort .zero do return none
++      else
++        unless isAnswerType env domain && domain != .sort .zero do return none
++        pending := pending.push arg
++      telescope := body.instantiate1 arg
++    pending := pending ++ args[ctor.numParams:].toArray
++  return some trusted
++
++end
++
++def checkChallengeHoles (env : Export.ExportedEnv) (theoremName : Lean.Name)
++    (holes : Array Lean.Name) : Except String Unit := do
++  let some (.thmInfo theoremInfo) := env.constMap[theoremName]?
++    | throw "The challenge theorem is missing."
++  let used := statementDependencies env theoremInfo.type (Std.HashSet.ofArray holes)
++  for name in holes do
++    let some (.defnInfo hole) := env.constMap[name]?
++      | throw s!"Answer hole '{name}' must be a definition."
++    unless hole.value.isNonSyntheticSorry do
++      throw s!"Answer hole '{name}' must be defined with sorry."
++    unless isAnswerType env hole.type do
++      throw s!"Answer hole '{name}' must have a plain data type or type Prop."
++    unless used.contains name do
++      throw s!"Answer hole '{name}' is not used by the theorem statement."
++
++def answerPrimitives : Array Lean.Name :=
++  #[``True, ``False, ``String, ``OfNat.ofNat, ``instOfNatNat, ``instOfNat, ``Neg.neg, ``Int.instNegInt]
++
++/-- Format a preview from the checked syntax. The display bound does not
++    restrict the size of accepted terms. -/
++def answerPreview (env : Export.ExportedEnv) (value : Lean.Expr) : String := Id.run do
++  let mut preview := ""
++  let mut pending : Array (String ⊕ Lean.Expr) := #[.inr value]
++  while let some item := pending.back? do
++    pending := pending.pop
++    let word ← match item with
++      | .inl text => pure text
++      | .inr term => do
++        if let some (_, _, n) := numeral term then
++          pure (toString n)
++        else if term.isAppOfArity ``Neg.neg 3 then
++          pure (s!"-{(numeral term.appArg!).map (fun (_, _, n) => n) |>.getD 0}")
++        else if let .lit (.natVal n) := term then
++          pure (toString n)
++        else if let .lit (.strVal s) := term then
++          pure (toString (Lean.Json.str (s.take 2000 |>.toString)))
++        else
++          let name := term.getAppFn.constName!
++          if let some (.ctorInfo ctor) := env.constMap[name]? then
++            let args := term.getAppArgs
++            if ctor.numFields > 0 then
++              pending := pending.push (.inl ")")
++              for arg in args[ctor.numParams:].toArray.reverse do
++                pending := (pending.push (.inr arg)).push (.inl " ")
++              pure (s!"({name}")
++            else
++              pure name.toString
++          else
++            pure name.toString
++    preview := preview ++ (word.take (2000 - preview.length)).toString
++    if preview.length >= 2000 then
++      return preview ++ "…"
++  return preview
++
++def checkAnswers (core env : Export.ExportedEnv) (holes : Array Lean.Name) :
++    Except String (Array (String × String)) := do
++  let mut answers := #[]
++  let mut trusted : Std.HashSet Lean.Name := {}
++  for name in holes do
++    let some (.defnInfo hole) := env.constMap[name]?
++      | throw s!"Answer '{name}' must be a definition."
++    if hole.type == .sort .zero then
++      unless hole.value.isConstOf ``True || hole.value.isConstOf ``False do
++        throw s!"Answer '{name}' must be True or False."
++      trusted := trusted.insert hole.value.constName!
++    else
++      let some used := literal env hole.value
++        | throw s!"Answer '{name}' must be explicit constructor data or a literal."
++      trusted := trusted.union used
++    answers := answers.push (name.toString, answerPreview env hole.value)
++  Comparator.compareAt core env #[] #[] trusted.toArray
++  return answers
++
+ /-- What the comparison says, without running any kernel. -/
+ def compareOnly (challengeExport : String) (solutionExport : String) : M Export.ExportedEnv := do
+   let challenge ← Export.parseStream (← stringStream challengeExport)
+@@ -430,6 +627,19 @@ def main (args : List String) : IO Unit := do
+         enable_nanoda? := none, external_kernels? := none }
+     if let some error ← Comparator.M.run (Comparator.runBuiltinKernel solution) cfg (needsToolchain := false) then
+       throw <| IO.userError error
++  | "--check-challenge-holes" :: exportPath :: theoremName :: holes =>
++    let env ← Export.parseStream (← Comparator.stringStream (← IO.FS.readFile exportPath))
++    match Comparator.checkChallengeHoles env theoremName.toName (holes.toArray.map String.toName) with
++    | .ok () => pure ()
++    | .error message => throw <| IO.userError s!"Invalid challenge hole: {message}"
++  | ["--answer-primitives"] =>
++    for name in Comparator.answerPrimitives do IO.println name
++  | "--check-answers" :: initPath :: exportPath :: holes =>
++    let core ← Export.parseStream (← Comparator.stringStream (← IO.FS.readFile initPath))
++    let env ← Export.parseStream (← Comparator.stringStream (← IO.FS.readFile exportPath))
++    match Comparator.checkAnswers core env (holes.toArray.map String.toName) with
++    | .ok answers => IO.println (Lean.Json.compress (Lean.toJson answers))
++    | .error message => throw <| IO.userError s!"Invalid answer: {message}"
+   | [configPath] =>
+     Comparator.M.run Comparator.compareIt (← readConfig configPath)
+-  | _ => throw <| .userError "Usage: comparator [--print-export-targets | --compare] <config.json> | --kernel <export>"
++  | _ => throw <| .userError "Usage: comparator [--print-export-targets | --compare] <config.json> | --kernel <export> | --check-challenge-holes <export> <theorem> <hole>... | --check-answers <init> <export> <hole>... | --answer-primitives"
